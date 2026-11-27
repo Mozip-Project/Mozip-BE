@@ -32,7 +32,7 @@
 | `SubscriptionService.hasActivePlan(organizationId)` | A | A (`publishPosting`, #65) | 임시 구현 `TemporarySubscriptionService` (#65). 항상 true. 9단계(결제)에서 실제 구현으로 교체 |
 | `SubscriptionService.startFreeTrial(organizationId)` | A | B (단체 생성 직후) | 임시 구현 `TemporarySubscriptionService` (#65, 아무 것도 안 함). 9단계(결제)에서 A가 교체 |
 | 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
-| `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT, `confirmInterviewTimetable`→POSTING_NOTICE) | 구현됨 (#48). 타임테이블 확정 알림은 전용 타입이 없어 POSTING_NOTICE로 보냄 (#107) |
+| `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
 | `MailSender` | A | B (결과 안내 발송) | 미정. #95는 직접 부르지 않고 아래 `MessageMailQueue` 뒤에 둠 |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
@@ -49,7 +49,7 @@
 | 엔티티 | 소유 | B가 쓰는 부분 | 상태 |
 |---|---|---|---|
 | `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). 변경 메서드는 아직 B가 안 만듦 (지금은 PENDING에서 안 바뀜). `changeAvailableTimes`는 B가 추가함 (#106) |
-| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`의 조건부 UPDATE로 채움 (#107). 나머지 변경 메서드(`decideDocResult` 등)는 아직 B가 안 만듦. `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99)  `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
+| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`의 조건부 UPDATE로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). 나머지 변경 메서드(`decideDocResult` 등)는 아직 B가 안 만듦. `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
 | `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
 
 ## 아직 결정 안 된 것
