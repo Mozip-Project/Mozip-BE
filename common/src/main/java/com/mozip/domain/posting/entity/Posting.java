@@ -101,7 +101,7 @@ public class Posting extends BaseEntity {
 	// 서류 결과를 확정한 시각, null = 미확정. PostingRepository.confirmDocResult(조건부 UPDATE)가 채움
 	private LocalDateTime docResultConfirmedAt;
 
-	// TODO(B 면접): decideFinalResult 메서드가 생기면 그쪽에서 채움. 지금은 컬럼만 둠
+	// 최종 결과를 확정한 시각, null = 미확정. PostingRepository.confirmFinalResult(조건부 UPDATE)가 채움
 	private LocalDateTime finalResultConfirmedAt;
 
 	private Integer interviewMinutes;
@@ -209,6 +209,10 @@ public class Posting extends BaseEntity {
 
 	public boolean isDocResultConfirmed() {
 		return docResultConfirmedAt != null;
+	}
+
+	public boolean isFinalResultConfirmed() {
+		return finalResultConfirmedAt != null;
 	}
 
 	// advancePostingStatus에서 씀. DOC_RESULT_NOT_CONFIRMED 등 서비스 레벨 조건은 호출하는 쪽(PostingService)에서 끝내고 넘어옴.

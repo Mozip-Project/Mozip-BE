@@ -984,6 +984,8 @@ class PostingServiceTest {
 			PostingStatus.DOC_RESULT_NOTICE);
 		assertThat(docResultNotice.getStatus()).isEqualTo(PostingStatus.DOC_RESULT_NOTICE);
 		assertThat(docResultNotice.getDocResultAt()).isNotNull();
+		// 최종 결과도 확정해야 FINAL_RESULT로 넘어감
+		postingRepository.confirmFinalResult(posting.getId(), LocalDateTime.now());
 		Posting finalResult = postingService.advanceStatus(operator.getId(), posting.getId(),
 			PostingStatus.FINAL_RESULT);
 		assertThat(finalResult.getStatus()).isEqualTo(PostingStatus.FINAL_RESULT);

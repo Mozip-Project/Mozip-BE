@@ -53,6 +53,14 @@ public interface PostingRepository extends JpaRepository<Posting, Long>, JpaSpec
 		""")
 	int confirmDocResult(@Param("id") Long id, @Param("now") LocalDateTime now);
 
+	// 최종 결과 확정 (B). confirmDocResult와 같은 조건부 UPDATE
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+		UPDATE Posting p SET p.finalResultConfirmedAt = :now
+		WHERE p.id = :id AND p.finalResultConfirmedAt IS NULL
+		""")
+	int confirmFinalResult(@Param("id") Long id, @Param("now") LocalDateTime now);
+
 	// 서류 결과 지정과 확정, 평가 저장 (B), 단계 전환 (A). 요청이 엇갈리지 않게 공고 행을 잠그고 읽음
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT p FROM Posting p JOIN FETCH p.organization WHERE p.id = :id")

@@ -131,14 +131,14 @@
 | `MESSAGE_409` | 409 | `CONFLICT` | `reason`으로 구분 (`MessageConflictReason`) |
 | `MESSAGE_422` | 422 | `NOT_SENDABLE` | `sendMessages`에서 발송 조건을 못 채움. `reason`으로 구분 (`MessageSendReason`) |
 
-## 평가 (`EvaluationErrorCode`, #90, #91)
+## 평가 (`EvaluationErrorCode`, #90, #91, #109)
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
 | `EVALUATION_404` | 404 | `APPLICATION_NOT_FOUND` | 평가할 지원서 없음. 아직 제출 전(DRAFT)인 지원서도 같음 |
-| `EVALUATION_409` | 409 | `RESULT_NOT_SELECTABLE` | `setDocResult`에서 아직 결과를 지정할 수 없음. `reason`으로 구분 (`DocResultConflictReason`, #91) |
-| `EVALUATION_422` | 422 | `RESULT_NOT_CONFIRMABLE` | `confirmDocResult`에서 확정 조건이 안 됨. `reason`으로 구분 (`DocResultConfirmReason`, #91) |
-| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91) |
+| `EVALUATION_409` | 409 | `RESULT_NOT_SELECTABLE` | `setDocResult`, `setFinalResult`에서 아직 결과를 지정할 수 없음. `reason`으로 구분 (`DocResultConflictReason` #91, `FinalResultConflictReason` #109) |
+| `EVALUATION_422` | 422 | `RESULT_NOT_CONFIRMABLE` | `confirmDocResult`, `confirmFinalResult`에서 확정 조건이 안 됨. `reason`으로 구분 (`DocResultConfirmReason` #91, `FinalResultConfirmReason` #109) |
+| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91). 최종 결과 확정 뒤 최종 결과를 바꾸거나 다시 확정하려 함(#109) |
 
 ## reason enum
 
@@ -159,12 +159,14 @@
 | `InterviewConflictReason` | `INTERVIEW_409` | `TIMETABLE_CONFIRMED`(타임테이블 확정 뒤 면접 가능 시간을 바꾸거나 타임테이블을 다시 생성하려 함, #106, #107), `ALREADY_CONFIRMED`(이미 확정했고 수정 모드도 아닌데 다시 확정하려 함), `NO_ASSIGNED_APPLICANT`(배정된 지원자가 없어 확정 불가), `UNASSIGNED_APPLICANT_REMAINS`(미배정 지원자가 남아 확정 불가), `EDIT_MODE_REQUIRED`(확정 뒤 수정 모드가 아닌데 배정, 면접관, 면접실 열을 바꾸려 함), `NOT_CONFIRMED`(확정 전인데 수정 모드에 들어가려 함), `NOT_EDITING`(수정 모드가 아닌데 수정을 취소하려 함), `INTERVIEWER_TIME_OVERLAP`(면접관이 시간이 겹치는 다른 칸에 있음) (#107) |
 | `SchoolInputReason` | `SCHOOL_400` | `CODE_MISMATCH`(인증번호가 다름), `CODE_EXPIRED`(5분이 지났거나 틀린 횟수가 많아 서버가 먼저 지움, `verifySchoolEmail`은 던지지 않고 `false`만 반환), `EMAIL_NOT_VERIFIED`(`/auth/signup`에서 이 메일을 `verifySchoolEmail`로 확인한 적 없거나 확인 후 10분이 지남) (#76) |
 | `SchoolConflictReason` | `SCHOOL_409` | `ALREADY_VERIFIED`(이미 학교 인증된 회원이 다시 인증 시도), `EMAIL_ALREADY_VERIFIED`(그 학교 메일이 이미 다른/같은 회원의 APPROVED 인증에 쓰임, 로그인 없이도 걸림), `EMAIL_ALREADY_CONFIRMED`(이미 `verifySchoolEmail`로 확인을 마친 메일로 다시 확인 시도, 가입 전 임시 상태) (#76) |
-| `MessageConflictReason` | `MESSAGE_409` | `RESULT_NOT_CONFIRMED`(서류 결과 확정 전), `ALREADY_SENT`(이미 SENDING 또는 SENT인 메시지를 수정하거나 다시 발송하려 함), `CONCURRENT_SAVE`(같은 대상의 첫 저장이 동시에 들어옴, 다시 요청하면 됨) (#95) |
+| `MessageConflictReason` | `MESSAGE_409` | `RESULT_NOT_CONFIRMED`(그 type의 결과 확정 전, FINAL_RESULT는 #109), `ALREADY_SENT`(이미 SENDING 또는 SENT인 메시지를 수정하거나 다시 발송하려 함), `CONCURRENT_SAVE`(같은 대상의 첫 저장이 동시에 들어옴, 다시 요청하면 됨) (#95) |
 | `MessageSendReason` | `MESSAGE_422` | `MESSAGE_NOT_SAVED`(저장한 초안 없음), `EMPTY_MESSAGE`(제목 또는 본문이 빈 값), `NO_RECIPIENTS`(받는 사람 0명), `NO_SENDABLE_RECIPIENTS`(받는 사람 전원이 이메일 경고) (#95) |
-| `MessageInputReason` | `COMMON_400` | `UNSUPPORTED_TYPE`(type이 DOC_RESULT가 아님), `INVALID_TARGET`(target이 PASS/FAIL이 아님), `SUBJECT_REQUIRED`, `SUBJECT_TOO_LONG`(제목 1~100자), `BODY_REQUIRED`, `BODY_TOO_LONG`(본문 1~1,000자), `TARGETS_REQUIRED`(발송 대상이 비어 있음), `DUPLICATE_TARGET`(같은 대상이 두 번) (#95) |
+| `MessageInputReason` | `COMMON_400` | `UNSUPPORTED_TYPE`(type이 DOC_RESULT, FINAL_RESULT가 아님), `INVALID_TARGET`(target이 PASS/FAIL이 아님), `SUBJECT_REQUIRED`, `SUBJECT_TOO_LONG`(제목 1~100자), `BODY_REQUIRED`, `BODY_TOO_LONG`(본문 1~1,000자), `TARGETS_REQUIRED`(발송 대상이 비어 있음), `DUPLICATE_TARGET`(같은 대상이 두 번) (#95) |
 | `DocEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장인데 의견이 없음), `SCORE_REQUIRED`(저장인데 적용 문항 점수가 빠짐), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 문항) (#90) |
 | `DocResultConflictReason` | `EVALUATION_409` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NOT_ALL_SAVED`(운영진 전원이 평가를 저장하기 전) (#91) |
 | `DocResultConfirmReason` | `EVALUATION_422` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NO_APPLICANTS`(제출된 지원서 없음), `NOT_ALL_EVALUATED`(평가가 덜 끝난 지원자가 있음), `RESULT_NOT_SELECTED`(결과를 안 고른 지원자가 있음), `HOLD_REMAINING`(보류가 남음). 여러 개에 걸리면 이 순서로 먼저 걸리는 것 하나 (#91) |
+| `FinalResultConflictReason` | `EVALUATION_409` | `NOT_RESULT_STAGE`(최종 결과를 고르는 단계가 아님. 면접 공고는 INTERVIEW, 면접 없는 공고는 서류 결과 확정 뒤 DOC_REVIEW 또는 DOC_RESULT_NOTICE), `NOT_DOC_PASSED`(서류 합격자가 아닌 지원서가 섞임) (#109) |
+| `FinalResultConfirmReason` | `EVALUATION_422` | `NOT_RESULT_STAGE`(최종 결과를 고르는 단계가 아님), `RESULT_NOT_SELECTED`(최종 결과를 안 고른 서류 합격자가 남음). 이 순서로 먼저 걸리는 것 하나 (#109) |
 
 ## fieldErrors를 응답에 담는 BusinessException
 

@@ -233,6 +233,8 @@ type DocEvaluationSummaryRow {
     운영진이 지정한 서류 결과. 지원자에게 가려지는 application.docResult와 달리 공고 단계와 상관없이 실제 값
     """
     docResult: DocResult!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 실제 값이고, 서류 합격자가 아니면 PENDING. 면접 없는 공고는 이 화면에서 고른다"
+    finalResult: FinalResult!
     """
     공고 전체에서의 순위 (탭, 필터, 검색, 정렬과 무관). 운영진 전원이 평가를 저장한 지원자끼리만 매기고 아니면 null.
     평균 점수 높은 순, 같으면 합격 의견 많은 순, 그다음 먼저 제출한 순. 점수를 안 쓰는 공고는 합격 의견 수부터 비교
@@ -322,4 +324,56 @@ extend type Mutation {
     NOT_ALL_EVALUATED(평가가 덜 끝남), RESULT_NOT_SELECTED(결과를 안 고른 지원자가 남음), HOLD_REMAINING(보류가 남음) 순으로 먼저 걸리는 것
     """
     confirmDocResult(postingId: ID!): ConfirmDocResultPayload!
+}
+
+# 최종 결과 지정, 확정 (#109)
+
+"공고 전체 최종 결과 현황. 대상은 제출된 지원서 중 서류 합격자"
+type FinalResultSummary {
+    "서류 합격자 수"
+    totalCount: Int!
+    passCount: Int!
+    failCount: Int!
+    "최종 결과를 아직 고르지 않은 서류 합격자 수"
+    pendingCount: Int!
+    "최종 결과를 고르는 단계이고 미선택이 없으며 아직 확정 전이면 true. 서류 합격자가 0명이어도 true"
+    canConfirm: Boolean!
+    "최종 결과 확정 시각, null = 미확정"
+    finalResultConfirmedAt: DateTime
+}
+
+type SetFinalResultPayload {
+    "지원서 id 순"
+    applications: [Application!]!
+    "방금 지정한 최종 결과 (application.finalResult는 결과 발표 전까지 PENDING으로 가려짐)"
+    finalResult: FinalResult!
+    summary: FinalResultSummary!
+}
+
+type ConfirmFinalResultPayload {
+    posting: Posting!
+    summary: FinalResultSummary!
+}
+
+extend type Query {
+    "최종 결과 현황. 공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 공고가 없으면 POSTING_404"
+    finalResultSummary(postingId: ID!): FinalResultSummary!
+}
+
+extend type Mutation {
+    """
+    서류 합격자 여러 명에게 같은 최종 결과를 한 번에 지정. 같은 값을 다시 보내도 성공.
+    면접 공고는 INTERVIEW 단계에서, 면접 없는 공고는 서류 결과 확정 뒤 DOC_REVIEW 또는 DOC_RESULT_NOTICE 단계에서 고른다.
+    applicationIds가 비었거나 다른 공고의 지원서가 섞였거나 result가 PENDING이면 COMMON_400,
+    지원서가 없거나 제출 전이면 EVALUATION_404, 운영진이 아니면 COMMON_403, 최종 결과 확정 후면 EVALUATION_423.
+    EVALUATION_409의 reason은 NOT_RESULT_STAGE(최종 결과를 고르는 단계가 아님), NOT_DOC_PASSED(서류 합격자가 아닌 지원서가 있음)
+    """
+    setFinalResult(applicationIds: [ID!]!, result: FinalResult!): SetFinalResultPayload!
+    """
+    최종 결과 확정. 확정 후에는 최종 결과를 바꿀 수 없고, 확정해야 공고를 FINAL_RESULT로 넘기고 최종 결과 안내를 보낼 수 있다.
+    운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404, 이미 확정했으면 EVALUATION_423.
+    조건이 안 되면 EVALUATION_422이고 reason은 NOT_RESULT_STAGE(최종 결과를 고르는 단계가 아님),
+    RESULT_NOT_SELECTED(최종 결과를 안 고른 서류 합격자가 남음) 순으로 먼저 걸리는 것
+    """
+    confirmFinalResult(postingId: ID!): ConfirmFinalResultPayload!
 }
