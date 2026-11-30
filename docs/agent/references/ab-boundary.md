@@ -38,8 +38,8 @@
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
-| `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 임시 구현 `TemporaryPostingResultChecker` (#66). 항상 true. B가 서류 평가 결과 취합을 구현하면 실제 구현으로 교체 |
-| `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 임시 구현 `TemporaryPostingResultChecker` (#66). 항상 true. B가 최종 결과 확정을 구현하면 실제 구현으로 교체 |
+| `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
+| `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 임시 구현. `DefaultPostingResultChecker` 안에서 항상 true (#91에서 클래스만 옮김). B가 최종 결과 확정을 구현하면 실제 구현으로 교체 |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
 | `InterviewAvailabilityService.save(applicationId, availableTimes)` | B | A (`saveApplicationDraft`에서 면접 가능 시간 저장, #69) | 구현됨 (#106). 열려 있는 블록의 시작 시각인지 확인하고 `Application.availableTimes`를 통째로 교체. 이 검증은 `ApplicationService`에서 옮겨 옴. 제출 뒤 재선택은 `reselect`(`selectInterviewTimes`) |
 | `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록과 저장 응답의 남은 수 계산에서 씀 (#90) |
@@ -49,8 +49,8 @@
 
 | 엔티티 | 소유 | B가 쓰는 부분 | 상태 |
 |---|---|---|---|
-| `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). 변경 메서드는 아직 B가 안 만듦 (지금은 PENDING에서 안 바뀜). `changeAvailableTimes`는 B가 추가함 (#106) |
-| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`의 조건부 UPDATE로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). 나머지 변경 메서드(`decideDocResult` 등)는 아직 B가 안 만듦. `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
+| `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). `decideDocResult`는 B가 추가함 (#91, `setDocResult`에서 호출). `decideFinalResult`는 아직 없음. `changeAvailableTimes`는 B가 추가함 (#106) |
+| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
 | `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
 
 ## 아직 결정 안 된 것
@@ -88,6 +88,7 @@
 - 단체 로고(`Organization.logoUrl`) 저장 값이 전체 URL에서 S3 fileKey로 바뀜 (#104, 결정 009). 컬럼/필드 이름은 그대로지만
   더 이상 바로 열리는 주소가 아니라서, B가 이 값을 직접 조합해서 쓰는 곳이 있으면 GraphQL `Organization.logoUrl`/
   `OrganizationSummary.logoUrl` 조회로 바꿔야 함 (리졸버가 presigned GET URL로 변환해서 응답)
+- #76(학교 인증)에서 바꾼 것, B 확인 필요
   - `ReviewStatus`(PENDING/APPROVED/REJECTED)를 `organization.entity`에서 `global.common`으로 옮김 (결정 010, proposed).
     `organization` 패키지 파일 import가 바뀌었으니 B가 확인하고 합의되면 결정 상태를 accepted로
   - B가 결과 안내 메일을 보낼 때는 `MailSender.send(...)`를 직접 부르지 않고 `MailTaskPublisher.publishSendMail(to, subject, body)`를 부른다.
@@ -112,3 +113,12 @@
     `RedisEmailVerificationCodeStore`(namespace로 키를 나누는 범용 구현)로 공통화돼 있음. `SchoolEmailVerificationCodeRepository`는
     `namespace="school"`로 위임만 함. 단체 메일 인증처럼 같은 "메일 발송 → 코드 확인" 패턴이 필요하면 이 인터페이스를
     다른 namespace로 재사용하면 됨(실제 메일 발송과 발송 상태 추적은 도메인마다 달라서 포함 안 함)
+- #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
+    `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`
+  - A 소유 코드에서 바꾼 것: `ApplicationService.submit`은 공고를 공유 잠금으로, `PostingService.advanceStatus`는 행 잠금으로 읽음.
+    단계 전환이나 서류 결과 확정 도중에 제출이 끼어들지 않게 하려는 것. 제출끼리는 서로 안 막음
+  - `isDocResultConfirmed`가 실제 값을 보게 되면서 DOC_RESULT_NOTICE로 넘어가는 A 테스트 3곳에 확정 시각을 채우는 줄을 넣음
+  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 배정은 아직 쓰는 곳이 없어서 안 봄
+  - 서류 결과 지정과 확정은 공고가 DOC_REVIEW일 때만 됨. 취합 조회와 평가 저장은 공고 상태를 안 봄 (모집 중에도 평가 저장 가능)
+  - 평가 저장, 결과 지정, 확정, 단계 전환은 모두 같은 공고 행을 잠그고 시작함

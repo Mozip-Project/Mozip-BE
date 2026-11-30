@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -13,6 +14,8 @@ import org.springframework.data.repository.query.Param;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
+
+import jakarta.persistence.LockModeType;
 
 public interface PostingRepository extends JpaRepository<Posting, Long>, JpaSpecificationExecutor<Posting> {
 
@@ -41,5 +44,23 @@ public interface PostingRepository extends JpaRepository<Posting, Long>, JpaSpec
 			AND p.recruitEndAt <= :now
 		""")
 	int closeRecruitingScheduled(@Param("now") LocalDateTime now);
+
+	// 서류 결과 확정 (B). 조건부 UPDATE라 동시에 눌러도 한 번만 1을 돌려주고 나머지는 0
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+		UPDATE Posting p SET p.docResultConfirmedAt = :now
+		WHERE p.id = :id AND p.docResultConfirmedAt IS NULL
+		""")
+	int confirmDocResult(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+	// 서류 결과 지정과 확정, 평가 저장 (B), 단계 전환 (A). 요청이 엇갈리지 않게 공고 행을 잠그고 읽음
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT p FROM Posting p JOIN FETCH p.organization WHERE p.id = :id")
+	Optional<Posting> findByIdWithOrganizationForUpdate(@Param("id") Long id);
+
+	// 지원서 제출. 공유 잠금이라 제출끼리는 서로 안 막고, 단계 전환과 서류 결과 확정(행 잠금)하고만 순서가 잡힘
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("SELECT p FROM Posting p WHERE p.id = :id")
+	Optional<Posting> findByIdForShare(@Param("id") Long id);
 
 }
