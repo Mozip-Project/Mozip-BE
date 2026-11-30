@@ -266,7 +266,7 @@ class MessageServiceTest {
 			List.of(MessageTarget.PASS, MessageTarget.PASS)), MessageInputReason.DUPLICATE_TARGET);
 		assertInvalidInput(() -> messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.ALL)),
 			MessageInputReason.INVALID_TARGET);
-		assertInvalidInput(() -> messageService.send(operatorId, postingId, MessageType.FINAL_RESULT,
+		assertInvalidInput(() -> messageService.send(operatorId, postingId, MessageType.NOTICE,
 			List.of(MessageTarget.PASS)), MessageInputReason.UNSUPPORTED_TYPE);
 		assertInvalidInput(() -> messageService.getResultMessages(operatorId, postingId, MessageType.INTERVIEW),
 			MessageInputReason.UNSUPPORTED_TYPE);

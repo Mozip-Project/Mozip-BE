@@ -50,7 +50,7 @@ import com.mozip.global.exception.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 
-// 서류 결과 안내 메시지의 조회, 초안 저장, 발송 시작. 실제 메일 발송과 SENT 전환은 worker 몫
+// 서류 결과와 최종 결과 안내 메시지의 조회, 초안 저장, 발송 시작. 실제 메일 발송과 SENT 전환은 worker 몫
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -73,8 +73,8 @@ public class MessageService {
 	public ResultMessages getResultMessages(Long userId, Long postingId, MessageType type) {
 		Posting posting = findPostingForOperator(userId, postingId);
 		requireSupportedType(type);
-		requireResultConfirmed(posting);
-		return buildResultMessages(posting, type, findCandidates(posting));
+		requireResultConfirmed(posting, type);
+		return buildResultMessages(posting, type, findCandidates(posting, type));
 	}
 
 	@Transactional
@@ -84,7 +84,7 @@ public class MessageService {
 		requireSupportedType(type);
 		requireResultTarget(target);
 		validateContent(subject, body);
-		requireResultConfirmed(posting);
+		requireResultConfirmed(posting, type);
 
 		User sender = userRepository.getReferenceById(userId);
 		Message existing = messageRepository.findForUpdate(posting, type, target).orElse(null);
@@ -103,10 +103,10 @@ public class MessageService {
 		Posting posting = findPostingForOperator(userId, postingId);
 		requireSupportedType(type);
 		validateTargets(targets);
-		requireResultConfirmed(posting);
+		requireResultConfirmed(posting, type);
 
 		Map<MessageTarget, Message> messages = findMessages(posting, type);
-		Map<MessageTarget, List<Candidate>> candidates = findCandidates(posting);
+		Map<MessageTarget, List<Candidate>> candidates = findCandidates(posting, type);
 		// 대상 전부를 먼저 검사함. 한 대상이라도 조건을 못 채우면 아무 것도 바꾸지 않고 끝냄
 		for (MessageTarget target : targets) {
 			requireSendable(posting, target, messages.get(target), candidates.get(target));
@@ -159,12 +159,13 @@ public class MessageService {
 			Message message = messages.get(target);
 			Map<Long, MessageDelivery> deliveryByApplicationId = message == null ? Map.of()
 				: deliveries.getOrDefault(message.getId(), Map.of());
-			panels.put(target, buildPanel(posting, target, message, candidates.get(target), deliveryByApplicationId));
+			panels.put(target, buildPanel(posting, type, target, message, candidates.get(target),
+				deliveryByApplicationId));
 		}
 		return new ResultMessages(posting, panels.get(MessageTarget.PASS), panels.get(MessageTarget.FAIL));
 	}
 
-	private ResultMessagePanel buildPanel(Posting posting, MessageTarget target, Message message,
+	private ResultMessagePanel buildPanel(Posting posting, MessageType type, MessageTarget target, Message message,
 		List<Candidate> candidates, Map<Long, MessageDelivery> deliveryByApplicationId) {
 		List<Recipient> recipients = candidates.stream()
 			.map(candidate -> new Recipient(candidate.application(), candidate.email(), candidate.check().warning(),
@@ -173,7 +174,7 @@ public class MessageService {
 		int delivered = countByStatus(deliveryByApplicationId, MessageDeliveryStatus.SUCCESS);
 		int failed = countByStatus(deliveryByApplicationId, MessageDeliveryStatus.FAILED);
 		return new ResultMessagePanel(target, message,
-			ResultMessageTemplates.docResult(target, posting.getOrganization().getName()),
+			ResultMessageTemplates.of(type, target, posting.getOrganization().getName()),
 			candidates.size(), (int)candidates.stream().filter(Candidate::sendable).count(),
 			delivered + failed, delivered, failed, recipients);
 	}
@@ -187,13 +188,14 @@ public class MessageService {
 			.collect(Collectors.toMap(Message::getTarget, Function.identity()));
 	}
 
-	// 받는 사람 = 제출된 지원서 중 서류 결과가 PASS 또는 FAIL. 지원자용 리졸버는 결과 발표 전까지 값을 가리지만
-	// 운영진 화면이라 엔티티의 실제 값을 씀. 이름순, 동명이인은 지원서 id순
-	private Map<MessageTarget, List<Candidate>> findCandidates(Posting posting) {
+	// 받는 사람 = 제출된 지원서 중 서류 결과(DOC_RESULT) 또는 최종 결과(FINAL_RESULT)가 PASS나 FAIL인 지원자.
+	// 최종 결과는 서류 합격자에게만 정하므로 서류 불합격자는 최종 결과 안내를 받지 않음.
+	// 지원자용 리졸버는 결과 발표 전까지 값을 가리지만 운영진 화면이라 엔티티의 실제 값을 씀. 이름순, 동명이인은 지원서 id순
+	private Map<MessageTarget, List<Candidate>> findCandidates(Posting posting, MessageType type) {
 		List<Application> applications = applicationRepository
 			.findAllByPostingAndStatus(posting, ApplicationStatus.SUBMITTED)
 			.stream()
-			.filter(application -> targetOf(application.getDocResult()) != null)
+			.filter(application -> targetOf(type, application) != null)
 			.toList();
 		// 지원자와 포지션을 한 번에 읽어 둠. 행마다 지연 로딩 쿼리가 나가지 않게 하려는 것
 		userRepository.findAllById(applications.stream().map(a -> a.getUser().getId()).distinct().toList());
@@ -212,14 +214,24 @@ public class MessageService {
 			.sorted(Comparator.comparing((Application a) -> a.getUser().getName()).thenComparing(Application::getId))
 			.forEach(application -> {
 				String email = normalizeEmail(application.getUser().getContactEmail());
-				candidates.get(targetOf(application.getDocResult()))
+				candidates.get(targetOf(type, application))
 					.add(new Candidate(application, email, checker.check(email)));
 			});
 		return candidates;
 	}
 
-	private static MessageTarget targetOf(DocResult docResult) {
-		return switch (docResult) {
+	private static MessageTarget targetOf(MessageType type, Application application) {
+		if (type == MessageType.FINAL_RESULT) {
+			if (application.getDocResult() != DocResult.PASS) {
+				return null;
+			}
+			return switch (application.getFinalResult()) {
+				case PASS -> MessageTarget.PASS;
+				case FAIL -> MessageTarget.FAIL;
+				case PENDING -> null;
+			};
+		}
+		return switch (application.getDocResult()) {
 			case PASS -> MessageTarget.PASS;
 			case FAIL -> MessageTarget.FAIL;
 			default -> null;
@@ -276,9 +288,9 @@ public class MessageService {
 		return posting;
 	}
 
-	// 면접 안내, 최종 결과, 공지는 화면이 정해진 뒤에 엶
+	// 면접 안내와 공지는 화면이 정해진 뒤에 엶
 	private static void requireSupportedType(MessageType type) {
-		if (type != MessageType.DOC_RESULT) {
+		if (type != MessageType.DOC_RESULT && type != MessageType.FINAL_RESULT) {
 			throw invalidInput(MessageInputReason.UNSUPPORTED_TYPE).addContext("type", type);
 		}
 	}
@@ -318,10 +330,14 @@ public class MessageService {
 		return new BusinessException(CommonErrorCode.INVALID_INPUT, reason);
 	}
 
-	private static void requireResultConfirmed(Posting posting) {
-		if (posting.getDocResultConfirmedAt() == null) {
+	// 서류 결과 안내는 서류 결과 확정 뒤에, 최종 결과 안내는 최종 결과 확정 뒤에 씀
+	private static void requireResultConfirmed(Posting posting, MessageType type) {
+		boolean confirmed = type == MessageType.FINAL_RESULT ? posting.isFinalResultConfirmed()
+			: posting.isDocResultConfirmed();
+		if (!confirmed) {
 			throw new BusinessException(MessageErrorCode.CONFLICT, MessageConflictReason.RESULT_NOT_CONFIRMED)
-				.addContext("postingId", posting.getId());
+				.addContext("postingId", posting.getId())
+				.addContext("type", type);
 		}
 	}
 

@@ -179,6 +179,26 @@ class DocEvaluationSummaryCalculatorTest {
 		assertThat(stat.opinionCounts()).isEqualTo(new OpinionCounts(0, 0, 0, 0));
 	}
 
+	@Test
+	@DisplayName("면접 평가 취합처럼 지원자마다 평가 인원이 다르면 각자 인원 기준으로 완료와 미평가 수를 센다")
+	void evaluatorCountPerApplicant() {
+		Applicant twoOfTwo = applicant(1L, 0, saved(Opinion.PASS, 4), saved(Opinion.PASS, 4));
+		Applicant oneOfThree = applicant(2L, 1, saved(Opinion.PASS, 5));
+		Applicant oneOfOne = applicant(3L, 2, saved(Opinion.FAIL, 2));
+		// 면접관이 없는 지원자는 Map에 없어도 0명으로 봄
+		Applicant noInterviewer = applicant(4L, 3);
+
+		Map<Long, Stat> stats = DocEvaluationSummaryCalculator.calculate(
+			List.of(twoOfTwo, oneOfThree, oneOfOne, noInterviewer), Map.of(1L, 2, 2L, 3, 3L, 1), true);
+
+		assertThat(stats.get(1L).rank()).isEqualTo(1);
+		assertThat(stats.get(3L).rank()).isEqualTo(2);
+		assertThat(stats.get(2L).evaluationComplete()).isFalse();
+		assertThat(stats.get(2L).opinionCounts().notEvaluated()).isEqualTo(2);
+		assertThat(stats.get(4L).evaluationComplete()).isFalse();
+		assertThat(stats.get(4L).opinionCounts().notEvaluated()).isZero();
+	}
+
 	private static Applicant applicant(Long id, int submittedHoursLater, SavedEvaluation... evaluations) {
 		return new Applicant(id, BASE.plusHours(submittedHoursLater), List.of(evaluations));
 	}

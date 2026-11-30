@@ -101,7 +101,7 @@ public class Posting extends BaseEntity {
 	// 서류 결과를 확정한 시각, null = 미확정. PostingRepository.confirmDocResult(조건부 UPDATE)가 채움
 	private LocalDateTime docResultConfirmedAt;
 
-	// TODO(B 면접): decideFinalResult 메서드가 생기면 그쪽에서 채움. 지금은 컬럼만 둠
+	// 최종 결과를 확정한 시각, null = 미확정. PostingRepository.confirmFinalResult(조건부 UPDATE)가 채움
 	private LocalDateTime finalResultConfirmedAt;
 
 	private Integer interviewMinutes;
@@ -195,6 +195,11 @@ public class Posting extends BaseEntity {
 		advanceDraftStep(4);
 	}
 
+	// 면접 질문 저장 때 같이 정함 (InterviewQuestion 목록은 리포지토리에서 통째로 교체). 작성 단계는 건드리지 않음
+	public void changeInterviewScorePerQuestion(boolean interviewScorePerQuestion) {
+		this.interviewScorePerQuestion = interviewScorePerQuestion;
+	}
+
 	// publishedAt/bumpedAt은 LocalDateTimeScalar가 서울 시각으로 저장한 recruitStartAt/recruitEndAt과 비교되므로,
 	// now도 호출하는 쪽(PostingService)에서 서울 시각 기준으로 넘겨받음 (closingSoon과 같은 이유)
 	public void publishNow(LocalDateTime now) {
@@ -209,6 +214,10 @@ public class Posting extends BaseEntity {
 
 	public boolean isDocResultConfirmed() {
 		return docResultConfirmedAt != null;
+	}
+
+	public boolean isFinalResultConfirmed() {
+		return finalResultConfirmedAt != null;
 	}
 
 	// advancePostingStatus에서 씀. DOC_RESULT_NOT_CONFIRMED 등 서비스 레벨 조건은 호출하는 쪽(PostingService)에서 끝내고 넘어옴.

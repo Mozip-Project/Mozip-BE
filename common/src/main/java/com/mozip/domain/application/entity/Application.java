@@ -117,6 +117,20 @@ public class Application extends BaseEntity {
 		this.docResult = docResult;
 	}
 
+	// 최종 결과는 서류 합격자에게만 정함. 서류 불합격자는 PENDING으로 남고 최종 결과 안내에서도 빠짐
+	public void decideFinalResult(FinalResult finalResult) {
+		if (isDraft()) {
+			throw new IllegalArgumentException("제출하지 않은 지원서에는 최종 결과를 지정할 수 없습니다.");
+		}
+		if (docResult != DocResult.PASS) {
+			throw new IllegalArgumentException("서류 합격자에게만 최종 결과를 지정할 수 있습니다.");
+		}
+		if (finalResult == null || finalResult == FinalResult.PENDING) {
+			throw new IllegalArgumentException("최종 결과는 합격, 불합격 중 하나여야 합니다.");
+		}
+		this.finalResult = finalResult;
+	}
+
 	public boolean isDraft() {
 		return status == ApplicationStatus.DRAFT;
 	}

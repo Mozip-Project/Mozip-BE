@@ -119,11 +119,12 @@ type Recipient {
 extend type Query {
     """
     결과 안내 화면 조회 (운영진). 합격자 패널과 불합격자 패널을 한 번에 반환함.
-    받는 사람은 제출된 지원서 중 서류 결과가 PASS 또는 FAIL인 지원자.
+    받는 사람은 제출된 지원서 중 서류 결과(DOC_RESULT) 또는 최종 결과(FINAL_RESULT)가 PASS나 FAIL인 지원자.
+    최종 결과는 서류 합격자에게만 정하므로 서류 불합격자는 FINAL_RESULT 안내를 받지 않는다.
     발송 중(SENDING)인 패널이 있으면 주기적으로 다시 조회해 진행률을 그림.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404,
-    type이 DOC_RESULT가 아니면 COMMON_400(reason: UNSUPPORTED_TYPE),
-    서류 결과 확정 전이면 MESSAGE_409(reason: RESULT_NOT_CONFIRMED)
+    type이 DOC_RESULT, FINAL_RESULT가 아니면 COMMON_400(reason: UNSUPPORTED_TYPE),
+    그 type의 결과 확정 전이면 MESSAGE_409(reason: RESULT_NOT_CONFIRMED)
     """
     resultMessages(postingId: ID!, type: MessageType!): ResultMessages!
 }
@@ -133,9 +134,9 @@ extend type Mutation {
     안내 메시지 초안 저장 (운영진). (공고, type, target)마다 하나라 있으면 덮어쓰고 없으면 만듦.
     {이름} {포지션} 변수는 치환하지 않고 그대로 저장함.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
-    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT가 아님), INVALID_TARGET(target이 PASS/FAIL이 아님),
+    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT, FINAL_RESULT가 아님), INVALID_TARGET(target이 PASS/FAIL이 아님),
     SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
-    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(서류 결과 확정 전), ALREADY_SENT(이미 SENDING 또는 SENT),
+    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(그 type의 결과 확정 전), ALREADY_SENT(이미 SENDING 또는 SENT),
     CONCURRENT_SAVE(첫 저장이 동시에 들어옴, 다시 요청하면 됨)
     """
     saveMessage(postingId: ID!, type: MessageType!, target: MessageTarget!, subject: String!, body: String!): Message!
@@ -143,9 +144,9 @@ extend type Mutation {
     결과 안내 발송 시작 (운영진). 대상마다 메시지를 SENDING으로 바꾸고 이메일 경고가 없는 받는 사람마다 전달 내역(PENDING)을 만듦.
     조건을 못 채운 대상이 하나라도 있으면 아무 대상도 발송하지 않음. 응답은 발송 시작 직후의 resultMessages와 같은 모양.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
-    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT가 아님), TARGETS_REQUIRED(targets가 비어 있음),
+    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT, FINAL_RESULT가 아님), TARGETS_REQUIRED(targets가 비어 있음),
     DUPLICATE_TARGET(같은 대상이 두 번), INVALID_TARGET(ALL 포함).
-    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(서류 결과 확정 전), ALREADY_SENT(그 대상이 이미 SENDING 또는 SENT).
+    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(그 type의 결과 확정 전), ALREADY_SENT(그 대상이 이미 SENDING 또는 SENT).
     MESSAGE_422 reason: MESSAGE_NOT_SAVED(초안 없음), EMPTY_MESSAGE(제목 또는 본문이 빈 값),
     NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고)
     """
