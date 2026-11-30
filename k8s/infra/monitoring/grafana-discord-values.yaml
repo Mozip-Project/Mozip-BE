@@ -1,0 +1,28 @@
+# grafana-discord Secret을 만든 뒤 grafana-values.yaml과 함께 적용한다.
+envValueFrom:
+  DISCORD_WEBHOOK_URL:
+    secretKeyRef:
+      name: grafana-discord
+      key: webhook-url
+alerting:
+  contactpoints.yaml:
+    apiVersion: 1
+    contactPoints:
+      - orgId: 1
+        name: discord-monitoring
+        receivers:
+          - uid: discord-monitoring
+            type: discord
+            disableResolveMessage: false
+            settings:
+              url: $DISCORD_WEBHOOK_URL
+              use_discord_username: true
+  policies.yaml:
+    apiVersion: 1
+    policies:
+      - orgId: 1
+        receiver: discord-monitoring
+        group_by: [grafana_folder, alertname, namespace]
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 4h
