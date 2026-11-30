@@ -143,7 +143,8 @@ public class FinalResultService {
 		return new ConfirmFinalResultPayload(confirmed, summarize(confirmed));
 	}
 
-	private FinalResultSummary summarize(Posting posting) {
+	// 면접 평가 취합 화면도 같은 현황을 내려줌
+	public FinalResultSummary summarize(Posting posting) {
 		List<FinalResult> results = applicationRepository
 			.findAllByPostingAndStatus(posting, ApplicationStatus.SUBMITTED)
 			.stream()

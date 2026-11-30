@@ -170,18 +170,21 @@ type InterviewEvaluation {
     application: Application!
     "평가한 운영진"
     member: Member!
+    status: InterviewEvaluationStatus!
+    "자동 저장만 된 작성 중 상태에서는 null일 수 있음"
     opinion: Opinion
-    "종합 메모"
+    "종합 메모, 최대 300자"
     memo: String
     "질문별 점수와 메모, 점수는 posting.interviewScorePerQuestion = true일 때만"
     scores: [InterviewScore!]!
-    "null = 작성 중"
+    "처음 SAVED가 된 시각, null = 작성 중"
     submittedAt: DateTime
     updatedAt: DateTime!
 }
 
 "등록된 면접 질문이면 question, 면접 중 즉석 질문이면 customQuestion을 채움"
 type InterviewScore {
+    "즉석 질문이거나 등록 질문이 지워졌으면 null"
     question: InterviewQuestion
     customQuestion: String
     score: Int
@@ -376,4 +379,116 @@ extend type Mutation {
     RESULT_NOT_SELECTED(최종 결과를 안 고른 서류 합격자가 남음) 순으로 먼저 걸리는 것
     """
     confirmFinalResult(postingId: ID!): ConfirmFinalResultPayload!
+}
+
+# 면접 평가, 면접 평가 취합 (#108)
+
+"면접 평가 1건의 저장 상태"
+enum InterviewEvaluationStatus {
+    "자동 저장만 됨"
+    DRAFT
+    "저장 버튼으로 저장함"
+    SAVED
+}
+
+input InterviewEvaluationInput {
+    opinion: Opinion
+    "종합 메모, 최대 300자"
+    memo: String
+    "질문별 점수와 메모. 점수는 posting.interviewScorePerQuestion = true일 때만 저장하고 아니면 메모만 남긴다"
+    scores: [InterviewScoreInput!]
+    "false는 자동 저장(DRAFT)이라 비어 있어도 되고, true는 저장 버튼(SAVED)이라 의견과 점수를 검사한다"
+    submit: Boolean = false
+}
+
+"questionId와 questionText 중 하나만 보낸다"
+input InterviewScoreInput {
+    "등록된 면접 질문 id"
+    questionId: ID
+    "면접 중 즉석으로 한 질문, 최대 300자"
+    questionText: String
+    "1~5점"
+    score: Int
+    "질문별 메모, 최대 300자"
+    memo: String
+}
+
+"면접 평가 취합 화면 탭. ALL은 최종 결과를 고르지 않은(PENDING) 지원자까지 포함"
+enum FinalResultTab {
+    ALL
+    PASS
+    FAIL
+}
+
+type FinalResultTabCounts {
+    all: Int!
+    pass: Int!
+    fail: Int!
+}
+
+"면접 평가 취합 목록의 지원자 한 줄"
+type InterviewEvaluationSummaryRow {
+    application: Application!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 결과 발표 전에도 실제 값"
+    finalResult: FinalResult!
+    "배정된 면접 칸, 아직 배정 전이면 null"
+    interview: Interview
+    """
+    공고 전체에서의 순위 (탭, 필터, 검색, 정렬과 무관). 그 지원자의 면접관 전원이 평가를 저장한 지원자끼리만 매기고 아니면 null.
+    평균 점수 높은 순, 같으면 합격 의견 많은 순, 그다음 먼저 제출한 순. 점수를 안 쓰는 공고는 합격 의견 수부터 비교
+    """
+    rank: Int
+    """
+    면접관별 질문 평균의 평균, 소수 둘째 자리까지 반올림. 저장된 평가만 계산.
+    posting.interviewScorePerQuestion = false이거나 저장된 점수가 없으면 null
+    """
+    averageScore: Float
+    "notEvaluated는 그 지원자의 면접관 중 아직 저장하지 않은 수"
+    opinionCounts: OpinionCounts!
+    "그 지원자 면접 칸의 면접관 전원이 평가를 저장했는지. 면접관이 없으면 false"
+    evaluationComplete: Boolean!
+}
+
+"면접 평가 취합 목록 한 페이지 (10건). 대상은 제출된 지원서 중 서류 합격자"
+type InterviewEvaluationSummaryPage {
+    rows: [InterviewEvaluationSummaryRow!]!
+    "탭, 포지션, 검색어를 모두 적용한 건수"
+    totalCount: Int!
+    "포지션과 검색어만 적용한 탭별 건수"
+    tabCounts: FinalResultTabCounts!
+    "검색어만 적용한 포지션별 건수, 포지션 없는 모집이면 빈 배열"
+    positionCounts: [PositionCount!]!
+    "1부터 시작"
+    page: Int!
+    totalPages: Int!
+    "필터와 상관없이 공고 전체 기준"
+    summary: FinalResultSummary!
+}
+
+extend type Query {
+    "이 지원서에 내가 쓴 면접 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
+    myInterviewEvaluation(applicationId: ID!): InterviewEvaluation
+    """
+    지원서 한 건에 면접관이 저장한 면접 평가 목록 (작성 중인 평가와 단체를 나간 운영진의 평가는 제외).
+    공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 지원서가 없거나 제출 전이면 EVALUATION_404
+    """
+    interviewEvaluations(applicationId: ID!): [InterviewEvaluation!]!
+    """
+    면접 평가 취합 목록. 공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 공고가 없으면 POSTING_404.
+    면접 없는 공고면 COMMON_400(reason: NO_INTERVIEW). page가 1보다 작거나 positionIds에 이 공고의 포지션이 아닌 id가 있으면 COMMON_400.
+    sort를 비우면 점수를 쓰는 공고는 SCORE_DESC, 아니면 PASS_OPINION_DESC. keyword는 지원자 이름 검색
+    """
+    interviewEvaluationSummary(postingId: ID!, tab: FinalResultTab = ALL, positionIds: [ID!], keyword: String, sort: DocSummarySort, page: Int = 1): InterviewEvaluationSummaryPage!
+}
+
+extend type Mutation {
+    """
+    면접 평가 저장. 그 지원자 면접 칸에 배정된 면접관만 쓸 수 있다. 보낸 값으로 전체를 덮어쓰고, SAVED인 평가는 자동 저장해도 SAVED로 남는다.
+    submit = true이고 점수를 쓰는 공고면 그 지원자 포지션에 해당하는 등록 질문마다 점수가 있어야 한다.
+    지원서가 없거나 제출 전이면 EVALUATION_404, 운영진이 아니거나 그 지원자의 면접관이 아니면 COMMON_403, 최종 결과 확정 뒤면 EVALUATION_423.
+    입력이 틀리면 COMMON_400이고 reason은 NO_INTERVIEW, OPINION_REQUIRED, SCORE_REQUIRED, INVALID_SCORE, MEMO_TOO_LONG,
+    QUESTION_REQUIRED(questionId와 questionText를 둘 다 보내거나 둘 다 안 보냄), QUESTION_TOO_LONG, QUESTION_NOT_IN_POSTING.
+    같은 questionId를 두 번 보내면 reason 없는 COMMON_400
+    """
+    saveInterviewEvaluation(applicationId: ID!, input: InterviewEvaluationInput!): InterviewEvaluation!
 }
