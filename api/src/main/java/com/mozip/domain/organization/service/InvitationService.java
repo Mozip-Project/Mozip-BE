@@ -33,7 +33,7 @@ import com.mozip.global.exception.CommonErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
-// 운영진 초대 (개인 초대, 공용 링크)와 수락
+// 운영진 초대 (개인 초대, 공용 링크)와 수락, 거절, 취소
 // 미가입자 초대는 수락할 때 로그인 회원의 연락처와 비교
 @Service
 @RequiredArgsConstructor
@@ -119,8 +119,44 @@ public class InvitationService {
 		return member;
 	}
 
-	// 처리 여부 → 만료 → 본인 확인 → 이미 운영진 순으로 검사. 처리된 초대는 만료 시각과 상관없이 ALREADY_HANDLED
+	// 개인 초대만 거절 가능. 공용 링크 토큰은 거절할 대상이 없어 MEMBER_404
+	@Transactional
+	public Invitation declineInvitation(Long userId, String code) {
+		User user = userRepository.findWithSchoolById(userId)
+			.orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND).addContext("userId", userId));
+		Invitation invitation = invitationRepository.findWithOrganizationAndTeamByCode(code)
+			.orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND).addContext("code", code));
+		LocalDateTime now = LocalDateTime.now();
+		checkRespondable(invitation, user, now);
+		invitation.decline(user, now);
+		return invitation;
+	}
+
+	// 그 단체 운영진이면 누가 보낸 초대든 취소 가능. 만료된 대기 초대도 취소로 정리할 수 있음
+	@Transactional
+	public Invitation cancelInvitation(Long userId, Long invitationId) {
+		Invitation invitation = invitationRepository.findWithOrganizationAndTeamById(invitationId)
+			.orElseThrow(() -> new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND)
+				.addContext("invitationId", invitationId));
+		checkOperator(invitation.getOrganization().getId(), userId);
+		if (!invitation.isPending()) {
+			throw conflict(MemberReason.ALREADY_HANDLED).addContext("invitationId", invitationId);
+		}
+		invitation.cancel(LocalDateTime.now());
+		return invitation;
+	}
+
+	// 본인 확인 뒤 이미 운영진인지 검사
 	private Member acceptPersonal(Invitation invitation, User user, LocalDateTime now) {
+		checkRespondable(invitation, user, now);
+		Member member = join(invitation.getOrganization(), user, invitation.getTeam());
+		invitation.accept(user, now);
+		cancelPendingInvitations(invitation.getOrganization(), user, now);
+		return member;
+	}
+
+	// 수락과 거절이 같이 쓰는 검사. 처리 여부 → 만료 → 본인 확인 순이고 처리된 초대는 만료 시각과 상관없이 ALREADY_HANDLED
+	private static void checkRespondable(Invitation invitation, User user, LocalDateTime now) {
 		if (!invitation.isPending()) {
 			throw conflict(MemberReason.ALREADY_HANDLED).addContext("invitationId", invitation.getId());
 		}
@@ -133,10 +169,6 @@ public class InvitationService {
 				.addContext("invitationId", invitation.getId())
 				.addContext("userId", user.getId());
 		}
-		Member member = join(invitation.getOrganization(), user, invitation.getTeam());
-		invitation.accept(user, now);
-		cancelPendingInvitations(invitation.getOrganization(), user, now);
-		return member;
 	}
 
 	// 합류한 회원에게 같은 단체에서 걸려 있던 다른 대기 초대를 취소
