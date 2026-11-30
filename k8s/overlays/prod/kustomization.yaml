@@ -12,10 +12,10 @@ resources:
 images:
 - name: ghcr.io/mozip-project/mozip-api
   newName: ghcr.io/mozip-project/mozip-api
-  newTag: 95cc162032a6260157e0613b20b4a5ae30b30bd0
+  newTag: b268ddccbd6bbe6d8df6750517e9e0df232fdfe5
 - name: ghcr.io/mozip-project/mozip-worker
   newName: ghcr.io/mozip-project/mozip-worker
-  newTag: 95cc162032a6260157e0613b20b4a5ae30b30bd0
+  newTag: b268ddccbd6bbe6d8df6750517e9e0df232fdfe5
 
 
 patches:
