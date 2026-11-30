@@ -167,8 +167,9 @@ extend type Mutation {
     """
     공고의 면접 질문 전체 저장. 보낸 순서대로 sortOrder를 매기고 목록에서 빠진 기존 질문은 지운다. 지운 질문의 점수는 평가에 남지만 question은 null이 된다.
     scorePerQuestion을 보내면 posting.interviewScorePerQuestion도 바꾼다. null이면 그대로 둔다.
-    그 공고 단체의 운영진만 (아니면 COMMON_403), 공고가 없으면 POSTING_404,
-    COMMON_400 reason: NO_INTERVIEW, CONTENT_REQUIRED, CONTENT_TOO_LONG, POSITION_NOT_IN_POSTING(이 공고의 포지션이 아님),
+    게시한 공고에서만 저장할 수 있다. 임시저장 공고는 포지션을 다시 만들 때 포지션 질문이 공통 질문으로 바뀌기 때문이다.
+    그 공고 단체의 운영진만 (아니면 COMMON_403), 공고가 없으면 POSTING_404, 최종 결과 확정 뒤면 EVALUATION_423,
+    COMMON_400 reason: NO_INTERVIEW, POSTING_NOT_PUBLISHED(임시저장 공고), CONTENT_REQUIRED, CONTENT_TOO_LONG, POSITION_NOT_IN_POSTING(이 공고의 포지션이 아님),
     QUESTION_NOT_IN_POSTING(이 공고의 질문이 아니거나 같은 id를 두 번 보냄)
     """
     saveInterviewQuestions(postingId: ID!, questions: [InterviewQuestionInput!]!, scorePerQuestion: Boolean): [InterviewQuestion!]!

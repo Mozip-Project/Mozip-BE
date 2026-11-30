@@ -16,8 +16,10 @@ public interface InterviewEvaluationRepository extends JpaRepository<InterviewEv
 
 	Optional<InterviewEvaluation> findByApplicationIdAndMemberId(Long applicationId, Long memberId);
 
-	// 한 지원서에 이 회원이 쓴 면접 평가. 회원은 단체마다 Member가 하나라 많아야 한 건
-	@Query("select e from InterviewEvaluation e where e.application.id = :applicationId and e.member.user.id = :userId")
+	// 한 지원서에 이 회원이 지금 소속(leftAt null)으로 쓴 면접 평가. 나갔다 다시 들어오면 Member가 새로 생기므로
+	// 소속 중인 Member로만 찾아야 많아야 한 건
+	@Query("select e from InterviewEvaluation e where e.application.id = :applicationId and e.member.user.id = :userId "
+		+ "and e.member.leftAt is null")
 	Optional<InterviewEvaluation> findByApplicationIdAndUserId(@Param("applicationId") Long applicationId,
 		@Param("userId") Long userId);
 

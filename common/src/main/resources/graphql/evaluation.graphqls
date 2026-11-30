@@ -397,7 +397,7 @@ input InterviewEvaluationInput {
     memo: String
     "질문별 점수와 메모. 점수는 posting.interviewScorePerQuestion = true일 때만 저장하고 아니면 메모만 남긴다"
     scores: [InterviewScoreInput!]
-    "false는 자동 저장(DRAFT)이라 비어 있어도 되고, true는 저장 버튼(SAVED)이라 의견과 점수를 검사한다"
+    "false는 자동 저장(DRAFT)이라 비어 있어도 되고, true는 저장 버튼(SAVED)이라 의견과 점수를 검사한다. 이미 SAVED인 평가는 false여도 true처럼 검사한다"
     submit: Boolean = false
 }
 
@@ -469,7 +469,7 @@ extend type Query {
     "이 지원서에 내가 쓴 면접 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
     myInterviewEvaluation(applicationId: ID!): InterviewEvaluation
     """
-    지원서 한 건에 면접관이 저장한 면접 평가 목록 (작성 중인 평가와 단체를 나간 운영진의 평가는 제외).
+    지원서 한 건에 면접관이 저장한 면접 평가 목록. 작성 중인 평가, 단체를 나간 운영진의 평가, 지금 그 지원자 면접 칸의 면접관이 아닌 운영진의 평가는 뺀다 (취합과 같은 기준).
     공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 지원서가 없거나 제출 전이면 EVALUATION_404
     """
     interviewEvaluations(applicationId: ID!): [InterviewEvaluation!]!
@@ -483,8 +483,10 @@ extend type Query {
 
 extend type Mutation {
     """
-    면접 평가 저장. 그 지원자 면접 칸에 배정된 면접관만 쓸 수 있다. 보낸 값으로 전체를 덮어쓰고, SAVED인 평가는 자동 저장해도 SAVED로 남는다.
-    submit = true이고 점수를 쓰는 공고면 그 지원자 포지션에 해당하는 등록 질문마다 점수가 있어야 한다.
+    면접 평가 저장. 그 지원자 면접 칸에 배정된 면접관만 쓸 수 있다. 보낸 값으로 전체를 덮어쓴다.
+    SAVED인 평가는 자동 저장해도 SAVED로 남고, 그래서 저장 버튼과 같이 의견과 점수를 검사한다.
+    운영진이 지운 등록 질문의 점수를 보내면 오류 없이 버린다.
+    SAVED로 저장하고 점수를 쓰는 공고면 그 지원자 포지션에 해당하는 등록 질문마다 점수가 있어야 한다.
     지원서가 없거나 제출 전이면 EVALUATION_404, 운영진이 아니거나 그 지원자의 면접관이 아니면 COMMON_403, 최종 결과 확정 뒤면 EVALUATION_423.
     입력이 틀리면 COMMON_400이고 reason은 NO_INTERVIEW, OPINION_REQUIRED, SCORE_REQUIRED, INVALID_SCORE, MEMO_TOO_LONG,
     QUESTION_REQUIRED(questionId와 questionText를 둘 다 보내거나 둘 다 안 보냄), QUESTION_TOO_LONG, QUESTION_NOT_IN_POSTING.

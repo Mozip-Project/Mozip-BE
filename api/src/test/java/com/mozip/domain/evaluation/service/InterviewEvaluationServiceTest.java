@@ -30,6 +30,8 @@ import com.mozip.domain.evaluation.exception.EvaluationErrorCode;
 import com.mozip.domain.evaluation.exception.InterviewEvaluationInputReason;
 import com.mozip.domain.interview.entity.InterviewQuestion;
 import com.mozip.domain.interview.exception.InterviewInputReason;
+import com.mozip.domain.interview.repository.InterviewQuestionRepository;
+import com.mozip.domain.interview.repository.InterviewerRepository;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -54,6 +56,12 @@ class InterviewEvaluationServiceTest {
 
 	@Autowired
 	private PostingRepository postingRepository;
+
+	@Autowired
+	private InterviewQuestionRepository interviewQuestionRepository;
+
+	@Autowired
+	private InterviewerRepository interviewerRepository;
 
 	@Autowired
 	private BeanFactory beanFactory;
@@ -96,7 +104,7 @@ class InterviewEvaluationServiceTest {
 	}
 
 	@Test
-	@DisplayName("면접관이 자동 저장하면 DRAFT, 저장 버튼을 누르면 SAVED가 되고 다시 자동 저장해도 SAVED로 남는다")
+	@DisplayName("면접관이 자동 저장하면 DRAFT, 저장 버튼을 누르면 SAVED가 되고 그 뒤 자동 저장은 저장 버튼처럼 검사한다")
 	void autoSaveThenSubmit() {
 		assertThat(interviewEvaluationService.findMyEvaluation(interviewerUser.getId(), application.getId())).isNull();
 
@@ -131,10 +139,47 @@ class InterviewEvaluationServiceTest {
 			.extracting(InterviewEvaluation::getId).containsExactly(saved.getId());
 
 		InterviewEvaluation autoSavedAgain = interviewEvaluationService.save(interviewerUser.getId(),
-			application.getId(), new InterviewEvaluationInput(Opinion.HOLD, null, null, false));
+			application.getId(), new InterviewEvaluationInput(Opinion.HOLD, null, List.of(
+				registered(commonQuestion, 3, null), registered(backendQuestion, 3, null)), false));
 		assertThat(autoSavedAgain.getStatus()).isEqualTo(InterviewEvaluationStatus.SAVED);
 		assertThat(autoSavedAgain.getSubmittedAt()).isEqualTo(submittedAt);
-		assertThat(autoSavedAgain.getScores()).isEmpty();
+		assertThat(autoSavedAgain.getOpinion()).isEqualTo(Opinion.HOLD);
+
+		// SAVED 평가에서 의견이나 필수 점수를 비우는 자동 저장은 막아서 취합에 빈 의견이 섞이지 않게 함
+		assertInvalid(new InterviewEvaluationInput(null, null, List.of(
+				registered(commonQuestion, 3, null), registered(backendQuestion, 3, null)), false),
+			InterviewEvaluationInputReason.OPINION_REQUIRED);
+		assertInvalid(new InterviewEvaluationInput(Opinion.PASS, null, null, false),
+			InterviewEvaluationInputReason.SCORE_REQUIRED);
+	}
+
+	@Test
+	@DisplayName("운영진이 지운 등록 질문의 점수를 평가 화면이 다시 보내면 막지 않고 버린다")
+	void dropsScoresOfDeletedQuestion() {
+		Long deletedQuestionId = backendQuestion.getId();
+		interviewQuestionRepository.delete(backendQuestion);
+		flushAndClear();
+
+		InterviewEvaluation saved = interviewEvaluationService.save(interviewerUser.getId(), application.getId(),
+			new InterviewEvaluationInput(Opinion.PASS, null, List.of(
+				registered(commonQuestion, 4, null),
+				new InterviewScoreInput(deletedQuestionId, null, 5, "지워진 질문")), true));
+
+		assertThat(saved.getScores()).containsExactly(new InterviewScore(commonQuestion.getId(), null, 4, null));
+	}
+
+	@Test
+	@DisplayName("면접 칸에서 빠진 면접관의 평가는 평가 목록에 나오지 않는다")
+	void hidesEvaluationOfRemovedInterviewer() {
+		interviewEvaluationService.save(interviewerUser.getId(), application.getId(),
+			new InterviewEvaluationInput(Opinion.PASS, null, List.of(
+				registered(commonQuestion, 4, null), registered(backendQuestion, 4, null)), true));
+		interviewerRepository.deleteAll(interviewerRepository.findAll().stream()
+			.filter(found -> found.getMember().getId().equals(interviewer.getId()))
+			.toList());
+		flushAndClear();
+
+		assertThat(interviewEvaluationService.findEvaluations(otherOperator.getId(), application.getId())).isEmpty();
 	}
 
 	@Test

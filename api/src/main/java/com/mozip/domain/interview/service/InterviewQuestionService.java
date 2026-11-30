@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mozip.domain.evaluation.exception.EvaluationErrorCode;
 import com.mozip.domain.interview.dto.InterviewQuestionInput;
 import com.mozip.domain.interview.entity.InterviewQuestion;
 import com.mozip.domain.interview.exception.InterviewInputReason;
@@ -50,6 +51,15 @@ public class InterviewQuestionService {
 		if (!posting.isHasInterview()) {
 			throw new BusinessException(CommonErrorCode.INVALID_INPUT, InterviewInputReason.NO_INTERVIEW)
 				.addContext("postingId", postingId);
+		}
+		// 임시저장 공고는 포지션을 지우고 다시 만들어서(PostingService.replacePositions) 포지션 질문이 공통 질문으로 바뀜
+		if (posting.isDraft()) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT,
+				InterviewQuestionInputReason.POSTING_NOT_PUBLISHED).addContext("postingId", postingId);
+		}
+		// 최종 결과 확정 뒤 질문이나 점수 사용 여부를 바꾸면 확정된 취합의 평균과 순위가 달라짐
+		if (posting.isFinalResultConfirmed()) {
+			throw new BusinessException(EvaluationErrorCode.RESULT_CONFIRMED).addContext("postingId", postingId);
 		}
 
 		List<InterviewQuestionInput> questionInputs = inputs == null ? List.of() : inputs;

@@ -140,11 +140,17 @@ public class InterviewEvaluationSummaryService {
 					Collectors.mapping(interviewer -> interviewer.getMember().getId(), Collectors.toSet())));
 			Map<Long, Interview> interviewById = interviews.stream()
 				.collect(Collectors.toMap(Interview::getId, interview -> interview, (a, b) -> a, LinkedHashMap::new));
+			Map<Long, Integer> orderById = new HashMap<>();
+			for (int i = 0; i < interviews.size(); i++) {
+				orderById.put(interviews.get(i).getId(), i);
+			}
 			for (InterviewApplicant applicant : interviewApplicantRepository.findAllWithApplicationByInterviewIn(
 				interviews)) {
 				Long applicationId = applicant.getApplication().getId();
 				Long interviewId = applicant.getInterview().getId();
-				interviewByApplicationId.putIfAbsent(applicationId, interviewById.get(interviewId));
+				// interviews가 시작 시각 순이라 그 순서가 앞선 칸을 남김
+				interviewByApplicationId.merge(applicationId, interviewById.get(interviewId),
+					(kept, found) -> orderById.get(kept.getId()) <= orderById.get(found.getId()) ? kept : found);
 				interviewerIdsByApplicationId.computeIfAbsent(applicationId, id -> new HashSet<>())
 					.addAll(memberIdsByInterviewId.getOrDefault(interviewId, Set.of()));
 			}

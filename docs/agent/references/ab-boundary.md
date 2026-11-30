@@ -134,3 +134,4 @@
   - A 소유 코드에 추가한 것: `Posting.changeInterviewScorePerQuestion`, `PostingService.delete`에서 그 공고의 면접 질문을 먼저 지움(`InterviewQuestionRepository` 주입)
   - 면접 평가는 그 지원자가 배정된 면접 칸의 면접관만 저장할 수 있음. 취합도 그 면접관의 저장된(SAVED) 평가만 셈
   - `posting.interviewQuestions`는 그 단체 운영진에게만 채워지고 나머지는 빈 목록
+  - 면접 질문은 게시한 공고에서만 저장함. 임시저장 공고의 `replacePositions`가 포지션을 지우고 다시 만들면 FK `on delete set null`로 포지션 질문이 공통 질문이 되기 때문

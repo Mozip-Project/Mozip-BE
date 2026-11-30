@@ -58,13 +58,16 @@ public class InterviewEvaluationService {
 		return interviewEvaluationRepository.findByApplicationIdAndUserId(applicationId, userId).orElse(null);
 	}
 
-	// 지원서 한 건에 면접관들이 저장한 평가. 작성 중(DRAFT)인 평가는 본인만 보는 값이라 빼고, 단체를 나간 운영진 평가도 뺌
+	// 지원서 한 건에 면접관들이 저장한 평가. 작성 중(DRAFT)인 평가는 본인만 보는 값이라 뺌
+	// 취합(InterviewEvaluationSummaryService)과 같게 지금 그 칸의 면접관이면서 단체에 남아 있는 운영진 평가만 보여 줌
 	public List<InterviewEvaluation> findEvaluations(Long userId, Long applicationId) {
 		Application application = getSubmittedApplication(applicationId);
 		requireOperator(userId, application.getPosting().getOrganization().getId());
+		Set<Long> interviewerIds = interviewerMemberIds(application);
 		return interviewEvaluationRepository
 			.findAllWithMemberByApplicationAndStatus(application, InterviewEvaluationStatus.SAVED).stream()
 			.filter(evaluation -> evaluation.getMember().getLeftAt() == null)
+			.filter(evaluation -> interviewerIds.contains(evaluation.getMember().getId()))
 			.toList();
 	}
 
@@ -88,13 +91,24 @@ public class InterviewEvaluationService {
 		// 자동 저장과 저장 버튼이 겹치면 둘 다 새 행을 만들려다 unique 제약에 걸리므로 운영진 행을 잠가 순서대로 처리
 		Member member = memberRepository.findForUpdateByOrganizationIdAndUserId(organizationId, userId)
 			.orElseThrow(() -> forbidden(userId, organizationId));
-		requireInterviewer(application, member);
-		List<InterviewScore> scores = validate(application, posting, input);
+		if (!interviewerMemberIds(application).contains(member.getId())) {
+			throw new BusinessException(CommonErrorCode.FORBIDDEN)
+				.addContext("applicationId", application.getId())
+				.addContext("memberId", member.getId());
+		}
 
 		InterviewEvaluation evaluation = interviewEvaluationRepository
 			.findByApplicationIdAndMemberId(application.getId(), member.getId())
-			.orElseGet(() -> interviewEvaluationRepository.save(InterviewEvaluation.create(application, member)));
-		if (input.isSubmit()) {
+			.orElse(null);
+		// 한 번 저장(SAVED)한 평가는 자동 저장이어도 저장 버튼과 같이 검사하고 SAVED로 남김
+		// 의견이나 필수 점수가 빠진 SAVED 평가가 취합에 섞이지 않게 하려는 것
+		boolean submit = input.isSubmit() || (evaluation != null && evaluation.isSaved());
+		List<InterviewScore> scores = validate(application, posting, input, submit);
+
+		if (evaluation == null) {
+			evaluation = interviewEvaluationRepository.save(InterviewEvaluation.create(application, member));
+		}
+		if (submit) {
 			evaluation.submit(input.opinion(), scores, input.memo(), LocalDateTime.now());
 		} else {
 			evaluation.saveDraft(input.opinion(), scores, input.memo());
@@ -104,31 +118,31 @@ public class InterviewEvaluationService {
 		return evaluation;
 	}
 
-	// 지원자가 배정된 면접 칸의 면접관이 아니면 403. 면접 칸에 배정되지 않은 지원자는 평가할 면접관이 없음
-	private void requireInterviewer(Application application, Member member) {
+	// 지원자가 배정된 면접 칸들의 면접관 Member id. 면접 칸에 배정되지 않은 지원자는 빈 집합
+	private Set<Long> interviewerMemberIds(Application application) {
 		List<Interview> interviews = interviewApplicantRepository.findInterviewsByApplication(application);
-		boolean interviewer = !interviews.isEmpty() && interviewerRepository.findAllWithMemberByInterviewIn(interviews)
-			.stream()
-			.anyMatch(found -> found.getMember().getId().equals(member.getId()));
-		if (!interviewer) {
-			throw new BusinessException(CommonErrorCode.FORBIDDEN)
-				.addContext("applicationId", application.getId())
-				.addContext("memberId", member.getId());
+		if (interviews.isEmpty()) {
+			return Set.of();
 		}
+		return interviewerRepository.findAllWithMemberByInterviewIn(interviews).stream()
+			.map(interviewer -> interviewer.getMember().getId())
+			.collect(Collectors.toSet());
 	}
 
 	// 저장할 점수 목록을 돌려준다. 질문별 점수를 안 쓰는 공고면 점수만 지우고 질문별 메모는 남긴다
-	private List<InterviewScore> validate(Application application, Posting posting, InterviewEvaluationInput input) {
+	private List<InterviewScore> validate(Application application, Posting posting, InterviewEvaluationInput input,
+		boolean submit) {
 		if (input.memo() != null && input.memo().length() > InterviewEvaluation.MEMO_MAX_LENGTH) {
 			throw invalid(InterviewEvaluationInputReason.MEMO_TOO_LONG).addContext("memoLength", input.memo().length());
 		}
-		if (input.isSubmit() && input.opinion() == null) {
+		if (submit && input.opinion() == null) {
 			throw invalid(InterviewEvaluationInputReason.OPINION_REQUIRED);
 		}
 
 		boolean useScore = Boolean.TRUE.equals(posting.getInterviewScorePerQuestion());
-		Set<Long> applicableQuestionIds = interviewQuestionRepository.findAllByPostingOrderBySortOrderAscIdAsc(posting)
-			.stream()
+		List<InterviewQuestion> questions = interviewQuestionRepository.findAllByPostingOrderBySortOrderAscIdAsc(posting);
+		Set<Long> questionIds = questions.stream().map(InterviewQuestion::getId).collect(Collectors.toSet());
+		Set<Long> applicableQuestionIds = questions.stream()
 			.filter(question -> question.appliesTo(application.getPosition()))
 			.map(InterviewQuestion::getId)
 			.collect(Collectors.toSet());
@@ -137,6 +151,10 @@ public class InterviewEvaluationService {
 		Set<Long> seenQuestionIds = new HashSet<>();
 		Set<Long> scoredQuestionIds = new HashSet<>();
 		for (InterviewScoreInput scoreInput : scoreInputs) {
+			// 운영진이 지운 등록 질문의 점수는 열려 있던 평가 화면이 다시 보내도 막지 않고 버림
+			if (scoreInput.questionId() != null && !questionIds.contains(scoreInput.questionId())) {
+				continue;
+			}
 			validateScore(scoreInput, applicableQuestionIds, seenQuestionIds);
 			InterviewScore score = new InterviewScore(scoreInput.questionId(), scoreInput.questionText(),
 				scoreInput.score(), scoreInput.memo());
@@ -146,7 +164,7 @@ public class InterviewEvaluationService {
 			scores.add(useScore ? score : score.withoutScore());
 		}
 
-		if (useScore && input.isSubmit() && !scoredQuestionIds.containsAll(applicableQuestionIds)) {
+		if (useScore && submit && !scoredQuestionIds.containsAll(applicableQuestionIds)) {
 			throw invalid(InterviewEvaluationInputReason.SCORE_REQUIRED)
 				.addContext("applicationId", application.getId());
 		}

@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
 import com.mozip.domain.evaluation.DocEvaluationFixtures;
+import com.mozip.domain.evaluation.exception.EvaluationErrorCode;
 import com.mozip.domain.interview.dto.InterviewQuestionInput;
 import com.mozip.domain.interview.entity.InterviewQuestion;
 import com.mozip.domain.interview.exception.InterviewInputReason;
@@ -140,7 +141,7 @@ class InterviewQuestionServiceTest {
 	}
 
 	@Test
-	@DisplayName("운영진이 아니면 COMMON_403, 없는 공고는 POSTING_404, 면접 없는 공고는 COMMON_400(NO_INTERVIEW)이다")
+	@DisplayName("운영진이 아니면 COMMON_403, 없는 공고는 POSTING_404, 면접 없는 공고와 게시 전 공고는 COMMON_400, 최종 결과 확정 뒤는 EVALUATION_423이다")
 	void rejectsAccessAndPosting() {
 		User stranger = fixtures.user("남");
 		Posting noInterview = fixtures.posting(organization, false);
@@ -153,6 +154,18 @@ class InterviewQuestionServiceTest {
 		assertBusinessException(
 			() -> interviewQuestionService.save(operator.getId(), noInterview.getId(), inputs, null),
 			CommonErrorCode.INVALID_INPUT, InterviewInputReason.NO_INTERVIEW);
+
+		Posting draft = Posting.create(organization, "게시 전 면접 공고 " + System.nanoTime());
+		draft.updateInterviewStep(true, 20, 5, AssignRule.ALL_MEMBERS, null, null);
+		postingRepository.save(draft);
+		assertBusinessException(() -> interviewQuestionService.save(operator.getId(), draft.getId(), inputs, null),
+			CommonErrorCode.INVALID_INPUT, InterviewQuestionInputReason.POSTING_NOT_PUBLISHED);
+
+		postingRepository.confirmFinalResult(posting.getId(), LocalDateTime.now());
+		entityManager.flush();
+		entityManager.clear();
+		assertBusinessException(() -> interviewQuestionService.save(operator.getId(), posting.getId(), inputs, null),
+			EvaluationErrorCode.RESULT_CONFIRMED, null);
 	}
 
 	private List<InterviewQuestion> save(InterviewQuestionInput... inputs) {
