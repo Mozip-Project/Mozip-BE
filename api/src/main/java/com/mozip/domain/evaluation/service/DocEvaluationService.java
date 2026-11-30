@@ -11,10 +11,13 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mozip.domain.application.entity.Answer;
 import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.repository.AnswerRepository;
 import com.mozip.domain.application.repository.ApplicationRepository;
 import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.evaluation.dto.ApplicationSort;
@@ -38,6 +41,7 @@ import com.mozip.domain.organization.service.OrganizationAccessChecker;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.Question;
+import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
@@ -60,6 +64,7 @@ public class DocEvaluationService {
 	private final DocEvaluationRepository docEvaluationRepository;
 	private final ApplicationService applicationService;
 	private final ApplicationRepository applicationRepository;
+	private final AnswerRepository answerRepository;
 	private final PostingRepository postingRepository;
 	private final PositionRepository positionRepository;
 	private final QuestionRepository questionRepository;
@@ -155,16 +160,14 @@ public class DocEvaluationService {
 		// 응답의 updatedAt과 아래 남은 수 계산에 방금 저장한 값이 반영되도록 먼저 내보냄
 		docEvaluationRepository.flush();
 
-		List<Candidate> unevaluated = loadCandidates(posting, userId).stream()
-			.filter(candidate -> candidate.status() != MyDocEvaluationStatus.SAVED)
-			.toList();
-		Long nextApplicationId = unevaluated.stream()
-			.filter(candidate -> !candidate.application().getId().equals(application.getId()))
-			.sorted(comparatorOf(ApplicationSort.SUBMITTED_DESC))
-			.map(candidate -> candidate.application().getId())
+		// 자동 저장마다 전체 지원서와 지원자를 읽지 않고 건수와 다음 id만 조회
+		int remainingCount = Math.toIntExact(docEvaluationRepository.countUnevaluatedApplications(posting.getId(),
+			userId));
+		Long nextApplicationId = docEvaluationRepository.findNextUnevaluatedApplicationIds(posting.getId(), userId,
+			application.getId(), PageRequest.of(0, 1)).stream()
 			.findFirst()
 			.orElse(null);
-		return new SaveDocEvaluationPayload(evaluation, unevaluated.size(), nextApplicationId);
+		return new SaveDocEvaluationPayload(evaluation, remainingCount, nextApplicationId);
 	}
 
 	// 저장할 점수 목록을 돌려준다. 문항별 점수를 안 쓰는 공고면 점수를 보내도 저장하지 않는다
@@ -176,6 +179,9 @@ public class DocEvaluationService {
 		}
 		if (submit && input.opinion() == null) {
 			throw new BusinessException(CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.OPINION_REQUIRED);
+		}
+		if (!Boolean.TRUE.equals(posting.getDocScorePerQuestion())) {
+			return List.of();
 		}
 
 		Set<Long> applicableQuestionIds = applicableQuestionIds(application, posting);
@@ -200,14 +206,30 @@ public class DocEvaluationService {
 			scores.add(new DocScore(scoreInput.questionId(), scoreInput.score()));
 		}
 
-		if (!Boolean.TRUE.equals(posting.getDocScorePerQuestion())) {
-			return List.of();
-		}
-		if (submit && !scoredQuestionIds.containsAll(applicableQuestionIds)) {
+		if (submit && !scoredQuestionIds.containsAll(requiredScoreQuestionIds(application, applicableQuestionIds))) {
 			throw new BusinessException(CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.SCORE_REQUIRED)
 				.addContext("applicationId", application.getId());
 		}
 		return scores;
+	}
+
+	// 답변을 작성한 문항에만 점수가 필수이며 파일/링크 문항과 빈 선택/표 배열은 제외
+	private Set<Long> requiredScoreQuestionIds(Application application, Set<Long> applicableQuestionIds) {
+		return answerRepository.findAllByApplicationOrderById(application).stream()
+			.filter(answer -> applicableQuestionIds.contains(answer.getQuestion().getId()))
+			.filter(this::requiresScore)
+			.map(answer -> answer.getQuestion().getId())
+			.collect(Collectors.toSet());
+	}
+
+	private boolean requiresScore(Answer answer) {
+		QuestionType type = answer.getQuestion().getType();
+		String content = answer.getContent();
+		if (type == QuestionType.FILE_LINK || content == null || content.isBlank()) {
+			return false;
+		}
+		return (type != QuestionType.MULTI_CHOICE && type != QuestionType.TABLE)
+			|| !content.strip().matches("\\[\\s*\\]");
 	}
 
 	// 이 지원서가 답하는 문항. 공통 문항과 지원한 포지션의 문항

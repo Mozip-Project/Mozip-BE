@@ -394,6 +394,40 @@ class DocEvaluationGraphqlControllerTest {
 			.path("docEvaluationApplications.totalCount").entity(Integer.class).isEqualTo(1);
 	}
 
+	@Test
+	@DisplayName("답변이 없는 선택 문항은 GraphQL에서도 점수 없이 평가를 저장할 수 있다")
+	void savesWithoutScoresForUnansweredQuestions() {
+		Application application = submitApplication("김하나", backend);
+
+		GraphQlTester.Response saved = asUser(operator).document(SAVE_MUTATION)
+			.variable("input", Map.of("applicationId", application.getId(), "opinion", "PASS"))
+			.variable("submit", true)
+			.execute();
+
+		saved.path("saveDocEvaluation.evaluation.status").entity(String.class).isEqualTo("SAVED");
+		saved.path("saveDocEvaluation.evaluation.scores").entityList(Object.class).hasSize(0);
+		saved.path("saveDocEvaluation.remainingCount").entity(Integer.class).isEqualTo(0);
+		saved.path("saveDocEvaluation.nextUnevaluatedApplicationId").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("점수 미사용 공고는 GraphQL로 잘못된 점수와 중복 문항을 보내도 점수를 무시한다")
+	void ignoresInvalidScoresWhenDisabled() {
+		Application application = submitApplication("김하나", backend);
+		jdbcTemplate.update("update postings set doc_score_per_question = false where id = ?", posting.getId());
+		HttpGraphQlTester asOperator = asUser(operator);
+		for (boolean submit : List.of(false, true)) {
+			GraphQlTester.Response saved = asOperator.document(SAVE_MUTATION)
+				.variable("input", Map.of("applicationId", application.getId(), "opinion", "PASS", "scores", List.of(
+					Map.of("questionId", -1, "score", 9), Map.of("questionId", -1, "score", 0))))
+				.variable("submit", submit)
+				.execute();
+
+			saved.path("saveDocEvaluation.evaluation.status").entity(String.class).isEqualTo(submit ? "SAVED" : "DRAFT");
+			saved.path("saveDocEvaluation.evaluation.scores").entityList(Object.class).hasSize(0);
+		}
+	}
+
 	private Application submitApplication(String name, Position position) {
 		User applicant = saveUser(name);
 		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
