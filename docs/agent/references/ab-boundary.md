@@ -13,6 +13,7 @@
 | A | 파일 업로드, 메일과 알림 발송 | S3 presigned URL, `MailSender`, `NotificationService` |
 | A | `global`, `devtools`, 인프라 | 공통 설정, 인증 우회, k8s와 배포 |
 | B | `organization` | 단체 생성과 프로필, 운영진(`Member`), 팀, 초대, 대표자 인수 |
+| B | `discord` | 단체 생성 심사 요청 메시지, 디스코드 Interactions 콜백 (#70) |
 | B | `evaluation` | 서류 평가 작성, 취합, 결과 확정 |
 | B | `interview` | 면접 시간 선택, 타임테이블 생성과 배정, 면접 평가 |
 | B | `message` | 결과 안내 메시지 작성, 발송, 전달 상태 |
@@ -32,6 +33,7 @@
 | `SubscriptionService.hasActivePlan(organizationId)` | A | A (`publishPosting`, #65) | 임시 구현 `TemporarySubscriptionService` (#65). 항상 true. 9단계(결제)에서 실제 구현으로 교체 |
 | `SubscriptionService.startFreeTrial(organizationId)` | A | B (단체 생성 직후) | 임시 구현 `TemporarySubscriptionService` (#65, 아무 것도 안 함). 9단계(결제)에서 A가 교체 |
 | 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
+| `OrganizationReviewNotifier.notifyApproved(organizationId)`, `notifyRejected(organizationId, rejectReason)` | A | B (단체 심사 결과가 커밋된 뒤 대표자에게 알림, #70) | 임시 구현 `TemporaryOrganizationReviewNotifier` (#70). 로그만 남김. A가 알림 기능(#48)을 만들면 실제 구현으로 교체 |
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
 | `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
