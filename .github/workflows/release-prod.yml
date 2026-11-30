@@ -1,5 +1,7 @@
 name: Release Prod
 
+# Success means images and Git manifests were published. ArgoCD rollout is checked separately.
+
 on:
   push:
     branches:
@@ -16,7 +18,7 @@ permissions:
 jobs:
   # JAR 빌드, Docker 이미지 빌드 및 Push
   release:
-    name: Build and Release Prod
+    name: Build and Publish Prod Images
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.images.outputs.api }}
@@ -180,3 +182,18 @@ jobs:
           git fetch origin develop
           git rebase origin/develop
           git push origin HEAD:develop
+
+      - name: Report publication scope
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          {
+            echo '### 운영 이미지와 매니페스트 게시 완료'
+            echo "이미지 태그: \`${IMAGE_TAG}\`"
+            echo '이 워크플로는 클러스터에 접속하지 않으며 실제 운영 배포 성공을 검증하지 않습니다.'
+            echo '운영 클러스터에서 최신 develop 체크아웃 후 실행:'
+            echo '```bash'
+            echo 'python3 -B k8s/argocd/recover.py --context <운영-context>'
+            echo '```'
+            echo 'root 누락 또는 경로 오류가 있으면 k8s/argocd/README.md의 초기 복구 절차를 따릅니다.'
+          } >> "$GITHUB_STEP_SUMMARY"
