@@ -1,5 +1,6 @@
 package com.mozip.domain.posting.service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -22,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.evaluation.service.PostingResultChecker;
+import com.mozip.domain.file.dto.FilePurpose;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
@@ -51,9 +54,9 @@ import com.mozip.domain.posting.repository.PostingImageRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.posting.repository.PostingSpecifications;
 import com.mozip.domain.posting.repository.QuestionRepository;
+import com.mozip.domain.posting.repository.ReportRepository;
 import com.mozip.domain.posting.repository.ScrapRepository;
 import com.mozip.global.common.response.FieldErrorResponse;
-import com.mozip.global.config.graphql.LocalDateTimeScalar;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 
@@ -73,10 +76,13 @@ public class PostingService {
 	private final PostingImageRepository postingImageRepository;
 	private final InterviewTimeRangeRepository interviewTimeRangeRepository;
 	private final ScrapRepository scrapRepository;
+	private final ReportRepository reportRepository;
 	private final TeamRepository teamRepository;
 	private final OrganizationAccessChecker organizationAccessChecker;
 	private final SubscriptionService subscriptionService;
 	private final PostingResultChecker postingResultChecker;
+	private final FileService fileService;
+	private final Clock clock;
 
 	@Transactional
 	public Posting saveDraft(Long userId, Long organizationId, Long postingId, PostingDraftInput input) {
@@ -122,7 +128,7 @@ public class PostingService {
 		}
 		validateRequiredSteps(posting);
 
-		posting.publishNow();
+		posting.publishNow(LocalDateTime.now(clock));
 		return posting;
 	}
 
@@ -131,8 +137,7 @@ public class PostingService {
 		Posting posting = findById(postingId);
 		requireOperator(userId, posting.getOrganization().getId());
 
-		PostingStatus next = nextStatus(posting);
-		if (next == null || next != to) {
+		if (!posting.canAdvanceTo(to)) {
 			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.INVALID_STATUS_TRANSITION)
 				.addContext("postingId", postingId)
 				.addContext("from", posting.getStatus())
@@ -147,7 +152,7 @@ public class PostingService {
 				.addContext("postingId", postingId);
 		}
 
-		posting.advanceStatus(to);
+		posting.advanceStatus(to, LocalDateTime.now(clock));
 		return posting;
 	}
 
@@ -164,24 +169,15 @@ public class PostingService {
 		interviewTimeRangeRepository.deleteAllByPosting(posting);
 		positionRepository.deleteAllByPosting(posting);
 		postingImageRepository.deleteAllByPosting(posting);
+		// DRAFT로 되돌아오기 전에 쌓인 스크랩/신고가 있으면 FK(fk_scraps_posting_id, fk_reports_posting_id) 위반으로 500이 남
+		scrapRepository.deleteAllByPosting(posting);
+		reportRepository.deleteAllByPosting(posting);
 		postingRepository.delete(posting);
 	}
 
 	// B가 평가/면접 화면을 열어도 되는 단계인지 확인할 때 쓰는 연결 함수 (A -> B, ab-boundary.md)
 	public PostingStatus getPostingStatus(Long postingId) {
 		return findById(postingId).getStatus();
-	}
-
-	// advancePostingStatus에서 허용하는 단 하나의 다음 단계. 없으면(DRAFT, ENDED) null
-	private static PostingStatus nextStatus(Posting posting) {
-		return switch (posting.getStatus()) {
-			case RECRUITING -> PostingStatus.DOC_REVIEW;
-			case DOC_REVIEW -> PostingStatus.DOC_RESULT_NOTICE;
-			case DOC_RESULT_NOTICE -> posting.isHasInterview() ? PostingStatus.INTERVIEW : PostingStatus.FINAL_RESULT;
-			case INTERVIEW -> PostingStatus.FINAL_RESULT;
-			case FINAL_RESULT -> PostingStatus.ENDED;
-			case DRAFT, ENDED -> null;
-		};
 	}
 
 	public Posting findDetail(Long postingId, Long requestUserId) {
@@ -210,7 +206,7 @@ public class PostingService {
 			spec = addIfPresent(spec, PostingSpecifications.organizationTypes(filter.organizationTypes()));
 			spec = addIfPresent(spec, PostingSpecifications.hasInterview(filter.hasInterview()));
 			spec = addIfPresent(spec,
-				PostingSpecifications.closingSoon(filter.closingSoon(), LocalDateTime.now(LocalDateTimeScalar.ZONE)));
+				PostingSpecifications.closingSoon(filter.closingSoon(), LocalDateTime.now(clock)));
 		}
 
 		PostingSort effectiveSort = sort != null ? sort : PostingSort.LATEST;
@@ -247,13 +243,13 @@ public class PostingService {
 		Map<Long, String> thumbnailByPostingId = new HashMap<>();
 		for (Posting posting : postings) {
 			List<PostingImage> images = imagesByPostingId.getOrDefault(posting.getId(), List.of());
-			String thumbnailUrl = images.stream()
+			String thumbnailFileKey = images.stream()
 				.filter(PostingImage::isRepresentative)
 				.findFirst()
 				.or(() -> images.stream().findFirst())
 				.map(PostingImage::getUrl)
 				.orElse(null);
-			thumbnailByPostingId.put(posting.getId(), thumbnailUrl);
+			thumbnailByPostingId.put(posting.getId(), thumbnailFileKey == null ? null : fileService.presignGet(thumbnailFileKey));
 		}
 		return thumbnailByPostingId;
 	}
@@ -346,7 +342,6 @@ public class PostingService {
 		boolean hasInterview = orElse(input.hasInterview(), posting.isHasInterview());
 		posting.updateInterviewStep(
 			hasInterview,
-			orElse(input.interviewMethod(), posting.getInterviewMethod()),
 			orElse(input.interviewMinutes(), posting.getInterviewMinutes()),
 			orElse(input.breakMinutes(), posting.getBreakMinutes()),
 			orElse(input.assignRule(), posting.getAssignRule()),
@@ -382,9 +377,15 @@ public class PostingService {
 			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
 				.addContext("reason", "대표 이미지는 한 장만 고를 수 있어요");
 		}
+		for (PostingImageInput i : imageInputs) {
+			// 발급 당시 purpose와 다른 fileKey가 들어오는 것을 막음 (예: 다른 purpose로 발급받은 키 재사용)
+			if (!i.fileKey().startsWith(FilePurpose.POSTING_IMAGE.keyPrefix() + "/")) {
+				throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("fileKey", i.fileKey());
+			}
+		}
 		postingImageRepository.deleteAllByPosting(posting);
 		List<PostingImage> images = imageInputs.stream()
-			.map(i -> PostingImage.create(posting, i.url(), i.sortOrder(), i.isRepresentative()))
+			.map(i -> PostingImage.create(posting, i.fileKey(), i.sortOrder(), i.isRepresentative()))
 			.toList();
 		postingImageRepository.saveAll(images);
 	}
@@ -498,7 +499,7 @@ public class PostingService {
 			fieldErrors.add(new FieldErrorResponse("basicStep", "기본 정보(제목, 본문)를 입력해주세요."));
 		}
 		// recruitStartAt/recruitEndAt은 LocalDateTimeScalar가 서울 시각으로 저장한 값이라, now도 서울 시각 기준으로 맞춤
-		LocalDateTime now = LocalDateTime.now(LocalDateTimeScalar.ZONE);
+		LocalDateTime now = LocalDateTime.now(clock);
 		LocalDateTime recruitStartAt = posting.getRecruitStartAt();
 		LocalDateTime recruitEndAt = posting.getRecruitEndAt();
 		if (recruitStartAt == null || recruitEndAt == null) {
@@ -515,9 +516,6 @@ public class PostingService {
 		}
 		if (!posting.isNoPosition() && positionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("positionsStep", "모집 포지션을 1개 이상 추가해주세요."));
-		}
-		if (posting.isHasInterview() && posting.getInterviewMethod() == null) {
-			fieldErrors.add(new FieldErrorResponse("interviewStep", "면접 방식을 선택해주세요."));
 		}
 		if (questionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("questionsStep", "지원서 문항을 1개 이상 추가해주세요."));
@@ -553,7 +551,7 @@ public class PostingService {
 	}
 
 	private static boolean touchesInterviewStep(PostingDraftInput input) {
-		return input.hasInterview() != null || input.interviewMethod() != null
+		return input.hasInterview() != null
 			|| input.interviewMinutes() != null || input.breakMinutes() != null
 			|| input.assignRule() != null || input.maxApplicantsPerInterview() != null
 			|| input.maxParallelInterviews() != null || input.interviewTimeRanges() != null;
