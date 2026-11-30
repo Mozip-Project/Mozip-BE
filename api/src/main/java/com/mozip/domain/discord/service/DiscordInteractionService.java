@@ -12,9 +12,9 @@ import com.mozip.domain.discord.dto.DiscordInteractionResponse;
 import com.mozip.domain.discord.exception.DiscordErrorCode;
 import com.mozip.domain.discord.service.DiscordReviewMessages.ReviewAction;
 import com.mozip.domain.organization.entity.Organization;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.service.OrganizationReviewService;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 

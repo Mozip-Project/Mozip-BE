@@ -40,9 +40,9 @@ import com.mozip.domain.discord.service.LoggingDiscordClient;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.service.OrganizationReviewNotifier;
+import com.mozip.global.common.ReviewStatus;
 
 // 디스코드가 보내는 것과 같은 형식의 요청을 테스트용 Ed25519 키로 서명해서 호출 (실제 디스코드와는 통신하지 않음)
 @Import(TestcontainersConfiguration.class)
