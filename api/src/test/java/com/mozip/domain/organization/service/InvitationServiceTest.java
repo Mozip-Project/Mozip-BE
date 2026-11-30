@@ -221,6 +221,111 @@ class InvitationServiceTest {
 	}
 
 	@Test
+	@DisplayName("초대받은 회원이 거절하면 DECLINED가 되고, 그 초대로는 수락할 수 없지만 같은 번호로 다시 초대할 수 있다")
+	void declineThenReinvite() {
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+
+		Invitation declined = invitationService.declineInvitation(invitee.getId(), invitation.getCode());
+
+		assertThat(declined.getStatus()).isEqualTo(InvitationStatus.DECLINED);
+		assertThat(declined.getRespondedAt()).isNotNull();
+		assertConflict(() -> invitationService.acceptInvitation(invitee.getId(), invitation.getCode()),
+			MemberReason.ALREADY_HANDLED);
+
+		Invitation again = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+		assertThat(again.getId()).isNotEqualTo(invitation.getId());
+	}
+
+	@Test
+	@DisplayName("미가입 때 받은 초대를 그 번호로 가입한 회원이 거절하면 invitee가 채워지고 운영진이 되지 않는다")
+	void declineAfterSignUp() {
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			NEW_USER_PHONE, null);
+		User signedUp = saveUser(NEW_USER_PHONE, "새 회원");
+
+		invitationService.declineInvitation(signedUp.getId(), invitation.getCode());
+
+		assertThat(invitation.getInvitee().getId()).isEqualTo(signedUp.getId());
+		assertThat(memberRepository.existsByOrganizationIdAndUserIdAndLeftAtIsNull(organization.getId(),
+			signedUp.getId())).isFalse();
+	}
+
+	@Test
+	@DisplayName("거절은 없는 코드와 공용 링크 토큰 MEMBER_404, 남의 초대 COMMON_403, 만료 MEMBER_410, 처리된 초대 ALREADY_HANDLED다")
+	void declineRejected() {
+		assertError(() -> invitationService.declineInvitation(invitee.getId(), "unknown-code"),
+			MemberErrorCode.MEMBER_NOT_FOUND, null);
+		InviteLink link = invitationService.createInviteLink(representative.getId(), organization.getId());
+		assertError(() -> invitationService.declineInvitation(invitee.getId(), link.getToken()),
+			MemberErrorCode.MEMBER_NOT_FOUND, null);
+
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+		assertError(() -> invitationService.declineInvitation(outsider.getId(), invitation.getCode()),
+			CommonErrorCode.FORBIDDEN, null);
+
+		ReflectionTestUtils.setField(invitation, "expiresAt", LocalDateTime.now().minusMinutes(1));
+		assertError(() -> invitationService.declineInvitation(invitee.getId(), invitation.getCode()),
+			MemberErrorCode.INVITATION_EXPIRED, null);
+
+		ReflectionTestUtils.setField(invitation, "expiresAt", LocalDateTime.now().plusDays(1));
+		invitationService.acceptInvitation(invitee.getId(), invitation.getCode());
+		assertConflict(() -> invitationService.declineInvitation(invitee.getId(), invitation.getCode()),
+			MemberReason.ALREADY_HANDLED);
+	}
+
+	@Test
+	@DisplayName("운영진이 초대를 취소하면 CANCELED가 되고, 그 초대로는 수락할 수 없지만 같은 번호로 다시 초대할 수 있다")
+	void cancelThenReinvite() {
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+
+		Invitation canceled = invitationService.cancelInvitation(representative.getId(), invitation.getId());
+
+		assertThat(canceled.getStatus()).isEqualTo(InvitationStatus.CANCELED);
+		assertThat(canceled.getRespondedAt()).isNotNull();
+		assertConflict(() -> invitationService.acceptInvitation(invitee.getId(), invitation.getCode()),
+			MemberReason.ALREADY_HANDLED);
+
+		Invitation again = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+		assertThat(again.getId()).isNotEqualTo(invitation.getId());
+	}
+
+	@Test
+	@DisplayName("초대를 보낸 사람이 아닌 같은 단체 운영진도 취소할 수 있고, 만료된 대기 초대도 취소된다")
+	void cancelByAnotherOperator() {
+		memberRepository.save(Member.create(organization, outsider, null, MemberRole.OPERATOR));
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+		ReflectionTestUtils.setField(invitation, "expiresAt", LocalDateTime.now().minusMinutes(1));
+
+		invitationService.cancelInvitation(outsider.getId(), invitation.getId());
+
+		assertThat(invitation.getStatus()).isEqualTo(InvitationStatus.CANCELED);
+	}
+
+	@Test
+	@DisplayName("취소는 없는 초대 MEMBER_404, 그 단체 운영진이 아니면 COMMON_403, 처리된 초대 ALREADY_HANDLED다")
+	void cancelRejected() {
+		assertError(() -> invitationService.cancelInvitation(representative.getId(), -1L),
+			MemberErrorCode.MEMBER_NOT_FOUND, null);
+
+		Invitation invitation = invitationService.inviteMember(representative.getId(), organization.getId(),
+			INVITEE_PHONE, null);
+		assertError(() -> invitationService.cancelInvitation(outsider.getId(), invitation.getId()),
+			CommonErrorCode.FORBIDDEN, null);
+		assertError(() -> invitationService.cancelInvitation(invitee.getId(), invitation.getId()),
+			CommonErrorCode.FORBIDDEN, null);
+
+		invitationService.declineInvitation(invitee.getId(), invitation.getCode());
+		assertConflict(() -> invitationService.cancelInvitation(representative.getId(), invitation.getId()),
+			MemberReason.ALREADY_HANDLED);
+	}
+
+	@Test
 	@DisplayName("공용 링크는 유효한 동안 같은 링크를 돌려주고, 누구나 토큰으로 팀 없이 합류한다")
 	void inviteLink() {
 		InviteLink link = invitationService.createInviteLink(representative.getId(), organization.getId());

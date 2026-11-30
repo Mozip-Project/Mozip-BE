@@ -115,7 +115,17 @@ public class Invitation extends BaseEntity {
 		this.respondedAt = now;
 	}
 
-	// 대기 중인 초대를 취소 (초대받은 회원이 다른 경로로 이미 합류했을 때)
+	// invitee를 채우고 거절 처리 (상태/만료 검사는 서비스에서)
+	public void decline(User user, LocalDateTime now) {
+		if (!isPending()) {
+			throw new IllegalStateException("이미 처리된 초대입니다.");
+		}
+		this.invitee = user;
+		this.status = InvitationStatus.DECLINED;
+		this.respondedAt = now;
+	}
+
+	// 대기 중인 초대를 취소 (운영진이 직접 취소하거나 초대받은 회원이 다른 경로로 이미 합류했을 때)
 	public void cancel(LocalDateTime now) {
 		if (!isPending()) {
 			throw new IllegalStateException("이미 처리된 초대입니다.");
