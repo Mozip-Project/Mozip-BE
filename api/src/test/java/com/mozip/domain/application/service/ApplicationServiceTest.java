@@ -2,6 +2,7 @@ package com.mozip.domain.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.graphql.data.ArgumentValue;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
@@ -24,6 +27,7 @@ import com.mozip.domain.application.dto.AttachmentInput;
 import com.mozip.domain.application.entity.Answer;
 import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.entity.ApplicationStatus;
+import com.mozip.domain.application.entity.Attachment;
 import com.mozip.domain.application.entity.AttachmentType;
 import com.mozip.domain.application.exception.ApplicationConflictReason;
 import com.mozip.domain.application.exception.ApplicationErrorCode;
@@ -32,6 +36,7 @@ import com.mozip.domain.application.exception.ApplicationInputReason;
 import com.mozip.domain.application.repository.AnswerRepository;
 import com.mozip.domain.application.repository.ApplicationRepository;
 import com.mozip.domain.application.repository.AttachmentRepository;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -45,7 +50,6 @@ import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
 import com.mozip.domain.posting.dto.QuestionOptionsInput;
 import com.mozip.domain.posting.entity.AssignRule;
-import com.mozip.domain.posting.entity.InterviewMethod;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.QuestionType;
@@ -62,6 +66,8 @@ import com.mozip.global.common.response.FieldErrorResponse;
 import com.mozip.global.config.graphql.LocalDateTimeScalar;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
+
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -100,6 +106,9 @@ class ApplicationServiceTest {
 
 	@Autowired
 	private SchoolRepository schoolRepository;
+
+	@MockitoBean
+	private FileService fileService;
 
 	private Organization organization;
 	private User operator;
@@ -255,13 +264,22 @@ class ApplicationServiceTest {
 	@Test
 	@DisplayName("RECRUITING이어도 recruitEndAt이 지났으면 POSTING_409(NOT_RECRUITING)를 던진다")
 	void rejectsSavingWhenRecruitWindowExpired() {
+		// 공고 작성 시점엔 마감일이 미래여야 게시 가능(postingService.publish의 모집 기간 검증). 게시 후 시간이 지난 상황은
+		// 엔티티를 직접 건드려서 흉내냄(스케줄러 테스트의 PostingRepositoryTest와 같은 방식)
+		// publish의 모집 기간 검증(PostingService)은 서울 시각 기준이라, 여기서도 서울 시각으로 맞춰야
+		// JVM 기본 시간대가 서울이 아닌 CI에서도 publish가 거부되지 않음
+		LocalDateTime seoulNow = LocalDateTime.now(LocalDateTimeScalar.ZONE);
 		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
-			basicInput("마감 지난 공고 " + System.nanoTime(), LocalDateTime.now().minusDays(1)));
+			basicInput("마감 지난 공고 " + System.nanoTime(), seoulNow.plusHours(1)));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
 		postingService.publish(operator.getId(), posting.getId());
+		posting.updateBasicStep(posting.getTitle(), posting.getContent(), posting.getSemester(), posting.getRegion(),
+			posting.getFee(), posting.isAllowEnrolled(), posting.isAllowOnLeave(), posting.getEligibilityNote(),
+			posting.getActivityStartedOn(), posting.getActivityEndedOn(), posting.getRecruitStartAt(),
+			seoulNow.minusDays(1));
 
 		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
 			new ApplicationInput(null, null, null)))
@@ -748,7 +766,8 @@ class ApplicationServiceTest {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TEXT, false, 500, null);
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
-		List<AttachmentInput> attachments = List.of(new AttachmentInput(AttachmentType.LINK, "https://a.com", null));
+		List<AttachmentInput> attachments = List.of(
+			new AttachmentInput(AttachmentType.LINK, "https://a.com", null));
 
 		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
 			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, "답변", attachments)), null)))
@@ -795,22 +814,49 @@ class ApplicationServiceTest {
 	}
 
 	@Test
-	@DisplayName("FILE 첨부가 application-attachment 경로이고 LINK 첨부가 https면 정상 저장된다")
+	@DisplayName("FILE 첨부가 application-attachment fileKey이고 LINK 첨부가 https면 정상 저장되고, FILE은 S3 HeadObject로 확인한 size가 저장된다")
 	void savesValidLinkAndFileAttachments() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
 			new QuestionOptionsInput(null, null, null, 5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
+		String fileKey = "application-attachment/2026/02/uuid.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(204800L);
 		List<AttachmentInput> attachments = List.of(
 			new AttachmentInput(AttachmentType.LINK, "https://a.com", null),
-			new AttachmentInput(AttachmentType.FILE,
-				"https://cdn.mozip.kr/application-attachment/2026/02/uuid.pdf", "결과.pdf"));
+			new AttachmentInput(AttachmentType.FILE, fileKey, "결과.pdf"));
 
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
 			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, null, attachments)), null));
 
-		assertThat(attachmentRepository.findAllByAnswerInOrderById(
-			answerRepository.findAllByApplicationOrderById(application))).hasSize(2);
+		List<Attachment> saved = attachmentRepository.findAllByAnswerInOrderById(
+			answerRepository.findAllByApplicationOrderById(application));
+		assertThat(saved).hasSize(2);
+		assertThat(saved).filteredOn(a -> a.getType() == AttachmentType.FILE)
+			.extracting(Attachment::getSize)
+			.containsExactly(204800);
+		assertThat(saved).filteredOn(a -> a.getType() == AttachmentType.LINK)
+			.extracting(Attachment::getSize)
+			.containsExactly((Integer)null);
+	}
+
+	@Test
+	@DisplayName("FILE 첨부의 fileKey로 실제 업로드된 S3 객체가 없으면(NoSuchKey) COMMON_400을 던진다")
+	void rejectsFileAttachmentWhenObjectNotUploaded() {
+		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
+			new QuestionOptionsInput(null, null, null, 5));
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		String fileKey = "application-attachment/2026/02/not-uploaded.pdf";
+		when(fileService.headObjectSize(fileKey)).thenThrow(NoSuchKeyException.builder().build());
+		List<AttachmentInput> attachments = List.of(new AttachmentInput(AttachmentType.FILE, fileKey, null));
+
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, null, attachments)), null)))
+			.isInstanceOfSatisfying(BusinessException.class, e -> {
+				assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+				assertThat(e.getReason()).isEqualTo(ApplicationInputReason.INVALID_ATTACHMENT_URL.name());
+			});
 	}
 
 	@Test
@@ -930,7 +976,7 @@ class ApplicationServiceTest {
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
-			withInterview(true, InterviewMethod.ONLINE, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
+			withInterview(true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
 				List.of(new InterviewTimeRangeInput(null, date, startTime, endTime, List.of()))));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
@@ -938,16 +984,15 @@ class ApplicationServiceTest {
 		return posting;
 	}
 
-	private PostingDraftInput withInterview(Boolean hasInterview, InterviewMethod interviewMethod,
+	private PostingDraftInput withInterview(Boolean hasInterview,
 		Integer interviewMinutes, Integer breakMinutes, AssignRule assignRule, Integer maxApplicantsPerInterview,
 		Integer maxParallelInterviews, List<InterviewTimeRangeInput> interviewTimeRanges) {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			null, null,
-			hasInterview, interviewMethod, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
+			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
 			maxParallelInterviews, interviewTimeRanges,
-			null, null,
-			null);
+			null, null);
 	}
 
 	private Position onlyPosition(Posting posting) {
@@ -963,40 +1008,38 @@ class ApplicationServiceTest {
 	}
 
 	private PostingDraftInput basicInput(String title, LocalDateTime recruitEndAt) {
-		return new PostingDraftInput(title, "본문", "2026-2", "서울", "무료", true, false, null,
+		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"),
+			ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, LocalDateTime.now(), recruitEndAt, null,
 			null, null,
-			null, null, null, null, null, null, null, null,
-			null, null,
-			null);
+			null, null, null, null, null, null, null,
+			null, null);
 	}
 
 	private PostingDraftInput basicInputWithWindow(String title, LocalDateTime recruitStartAt,
 		LocalDateTime recruitEndAt) {
-		return new PostingDraftInput(title, "본문", "2026-2", "서울", "무료", true, false, null,
+		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"),
+			ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, recruitStartAt, recruitEndAt, null,
 			null, null,
-			null, null, null, null, null, null, null, null,
-			null, null,
-			null);
+			null, null, null, null, null, null, null,
+			null, null);
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			false, positions,
-			null, null, null, null, null, null, null, null,
-			null, null,
-			null);
+			null, null, null, null, null, null, null,
+			null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			null, null,
-			null, null, null, null, null, null, null, null,
-			true, questions,
-			null);
+			null, null, null, null, null, null, null,
+			true, questions);
 	}
 
 }

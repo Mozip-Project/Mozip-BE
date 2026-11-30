@@ -3,6 +3,8 @@ package com.mozip.devtools.seed;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.graphql.data.ArgumentValue;
+
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
@@ -40,14 +42,14 @@ public final class SeedFixtures {
 
 	// 기본 정보와 포지션 단계를 한 번에 채움. 모집 기간은 지금 지원할 수 있도록 어제부터 30일 뒤까지
 	public static PostingDraftInput postingBasicInput(LocalDateTime now) {
-		return new PostingDraftInput(POSTING_TITLE, "서류 평가 화면을 확인하려고 넣어 둔 공고입니다.", "2026-2", "서울", "무료",
+		return new PostingDraftInput(POSTING_TITLE, "서류 평가 화면을 확인하려고 넣어 둔 공고입니다.",
+			ArgumentValue.ofNullable("2026-2"), ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"),
 			true, true, null,
 			null, null, now.minusDays(1), now.plusDays(30), null,
 			false, List.of(new PositionInput(null, DEVELOPER_POSITION_NAME, 3, 0),
 				new PositionInput(null, DESIGNER_POSITION_NAME, 2, 1)),
-			null, null, null, null, null, null, null, null,
-			null, null,
-			null);
+			null, null, null, null, null, null, null,
+			null, null);
 	}
 
 	// 공통 문항 2개와 개발 포지션 문항 1개. 문항별 점수를 쓰는 공고로 둠
@@ -55,13 +57,12 @@ public final class SeedFixtures {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			null, null,
-			null, null, null, null, null, null, null, null,
+			null, null, null, null, null, null, null,
 			true, List.of(
 				new QuestionInput(null, QuestionType.TEXT, "지원 동기를 적어 주세요", null, true, 500, null, 0),
 				new QuestionInput(null, QuestionType.TEXT, "함께 해 본 활동을 적어 주세요", null, true, 500, null, 1),
 				new QuestionInput(developerPositionId, QuestionType.TEXT, "써 본 기술을 적어 주세요", null, true, 500,
-					null, 2)),
-			null);
+					null, 2)));
 	}
 
 }

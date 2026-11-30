@@ -57,8 +57,7 @@ public class UserService {
 			user.isMarketingAgreed(),
 			user.getTermsAgreedAt(),
 			organizations,
-			NotificationSettings.defaults(),
-			0,
+			NotificationSettings.from(user),
 			user.getCreatedAt()
 		);
 	}
