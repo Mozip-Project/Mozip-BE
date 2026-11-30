@@ -1,0 +1,276 @@
+package com.mozip.domain.organization.controller;
+
+import java.security.Principal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.graphql.data.method.annotation.Argument;
+import org.springframework.graphql.data.method.annotation.BatchMapping;
+import org.springframework.graphql.data.method.annotation.MutationMapping;
+import org.springframework.graphql.data.method.annotation.QueryMapping;
+import org.springframework.graphql.data.method.annotation.SchemaMapping;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.stereotype.Controller;
+
+import com.mozip.domain.organization.dto.CreateOrganizationInput;
+import com.mozip.domain.organization.dto.TeamInput;
+import com.mozip.domain.organization.dto.UpdateOrganizationInput;
+import com.mozip.domain.organization.entity.Invitation;
+import com.mozip.domain.organization.entity.InviteLink;
+import com.mozip.domain.organization.dto.UpdateOrganizationLogoInput;
+import com.mozip.domain.organization.entity.Member;
+import com.mozip.domain.organization.entity.RepresentativeTransfer;
+import com.mozip.domain.organization.entity.Organization;
+import com.mozip.domain.organization.entity.OrganizationField;
+import com.mozip.domain.organization.entity.OrganizationFieldTag;
+import com.mozip.domain.organization.entity.OrganizationKeyword;
+import com.mozip.domain.organization.entity.OrganizationLink;
+import com.mozip.domain.organization.entity.Team;
+import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
+import com.mozip.domain.organization.repository.OrganizationKeywordRepository;
+import com.mozip.domain.organization.repository.OrganizationLinkRepository;
+import com.mozip.domain.organization.repository.TeamRepository;
+import com.mozip.domain.organization.service.InvitationService;
+import com.mozip.domain.organization.service.InviteProperties;
+import com.mozip.domain.organization.service.MemberService;
+import com.mozip.domain.organization.service.OrganizationService;
+import com.mozip.domain.organization.service.RepresentativeTransferService;
+import com.mozip.domain.organization.service.TeamService;
+import com.mozip.domain.file.service.FileService;
+import com.mozip.global.exception.BusinessException;
+import com.mozip.global.exception.CommonErrorCode;
+import com.mozip.global.security.AuthUser;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+@Controller
+@RequiredArgsConstructor
+public class OrganizationGraphqlController {
+
+	private final OrganizationService organizationService;
+	private final MemberService memberService;
+	private final InvitationService invitationService;
+	private final TeamService teamService;
+	private final RepresentativeTransferService representativeTransferService;
+	private final InviteProperties inviteProperties;
+	private final TeamRepository teamRepository;
+	private final MemberRepository memberRepository;
+	private final OrganizationKeywordRepository keywordRepository;
+	private final OrganizationFieldTagRepository fieldTagRepository;
+	private final OrganizationLinkRepository linkRepository;
+	private final FileService fileService;
+
+	@MutationMapping
+	public Organization updateOrganizationLogo(@Argument UpdateOrganizationLogoInput input,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.updateLogo(input.organizationId(), input.fileKey(), authUser.userId());
+	}
+
+	@MutationMapping
+	public Organization createOrganization(@Argument @Valid CreateOrganizationInput input,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.createOrganization(authUser.userId(), input);
+	}
+
+	@MutationMapping
+	public Organization updateOrganization(@Argument Long id, @Argument @Valid UpdateOrganizationInput input,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.updateOrganization(authUser.userId(), id, input);
+	}
+
+	@QueryMapping
+	public Organization organization(@Argument Long id, @AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.getVisibleOrganization(id, authUser == null ? null : authUser.userId());
+	}
+
+	@QueryMapping
+	public List<String> keywordSuggestions(@Argument String prefix) {
+		return organizationService.getKeywordSuggestions(prefix);
+	}
+
+	@QueryMapping
+	public List<Member> members(@Argument Long organizationId, @AuthenticationPrincipal AuthUser authUser) {
+		return memberService.getMembers(authUser.userId(), organizationId);
+	}
+
+	// 성공하면 true, 실패는 errors[]로 응답
+	@MutationMapping
+	public boolean removeMember(@Argument Long memberId, @AuthenticationPrincipal AuthUser authUser) {
+		memberService.removeMember(authUser.userId(), memberId);
+		return true;
+	}
+
+	@MutationMapping
+	public Invitation inviteMember(@Argument Long organizationId, @Argument String contact, @Argument Long teamId,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.inviteMember(authUser.userId(), organizationId, contact, teamId);
+	}
+
+	@MutationMapping
+	public InviteLink createInviteLink(@Argument Long organizationId, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.createInviteLink(authUser.userId(), organizationId);
+	}
+
+	@MutationMapping
+	public Member acceptInvitation(@Argument String code, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.acceptInvitation(authUser.userId(), code);
+	}
+
+	@MutationMapping
+	public Invitation declineInvitation(@Argument String code, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.declineInvitation(authUser.userId(), code);
+	}
+
+	@MutationMapping
+	public Invitation cancelInvitation(@Argument Long invitationId, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.cancelInvitation(authUser.userId(), invitationId);
+	}
+
+	@MutationMapping
+	public List<Team> saveTeams(@Argument Long organizationId, @Argument List<TeamInput> teams,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return teamService.saveTeams(authUser.userId(), organizationId, teams);
+	}
+
+	@MutationMapping
+	public RepresentativeTransfer requestRepresentativeTransfer(@Argument Long memberId,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return representativeTransferService.request(authUser.userId(), memberId);
+	}
+
+	@MutationMapping
+	public RepresentativeTransfer respondRepresentativeTransfer(@Argument Long id, @Argument boolean accept,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return representativeTransferService.respond(authUser.userId(), id, accept);
+	}
+
+	// 스키마 from/to를 엔티티 fromMember/toMember에 연결
+	@SchemaMapping(typeName = "RepresentativeTransfer", field = "from")
+	public Member transferFrom(RepresentativeTransfer transfer) {
+		return transfer.getFromMember();
+	}
+
+	@SchemaMapping(typeName = "RepresentativeTransfer", field = "to")
+	public Member transferTo(RepresentativeTransfer transfer) {
+		return transfer.getToMember();
+	}
+
+	// 링크 주소 = 설정의 base-url + 토큰
+	@SchemaMapping(typeName = "InviteLink")
+	public String url(InviteLink link) {
+		return inviteProperties.linkUrl(link.getToken());
+	}
+
+	// logoUrl 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환. 서명은 로컬 계산이라 S3 호출 없음
+	@BatchMapping(typeName = "Organization", field = "logoUrl")
+	public Map<Organization, String> logoUrl(List<Organization> organizations) {
+		return organizations.stream().collect(LinkedHashMap::new,
+			(map, organization) -> map.put(organization, presignedLogoUrl(organization)), Map::putAll);
+	}
+
+	@BatchMapping(typeName = "OrganizationSummary", field = "logoUrl")
+	public Map<Organization, String> summaryLogoUrl(List<Organization> organizations) {
+		return logoUrl(organizations);
+	}
+
+	private String presignedLogoUrl(Organization organization) {
+		return organization.getLogoUrl() == null ? null : fileService.presignGet(organization.getLogoUrl());
+	}
+
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, List<Team>> teams(List<Organization> organizations) {
+		return groupByOrganization(organizations, teamRepository.findAllByOrganizationInOrderBySortOrderAscIdAsc(organizations),
+			Team::getOrganization, Function.identity());
+	}
+
+	// 소속 운영진에게만 응답, 그 외에는 COMMON_403
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, List<Member>> members(List<Organization> organizations, Principal principal) {
+		Set<Long> manageable = organizationService.getManageableOrganizationIds(userId(principal), organizations);
+		if (!organizations.stream().allMatch(organization -> manageable.contains(organization.getId()))) {
+			throw new BusinessException(CommonErrorCode.FORBIDDEN);
+		}
+		return groupByOrganization(organizations,
+			memberRepository.findAllWithUserAndTeamByOrganizationIn(organizations), Member::getOrganization,
+			Function.identity());
+	}
+
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, List<String>> keywords(List<Organization> organizations) {
+		return groupByOrganization(organizations, keywordRepository.findAllByOrganizationInOrderById(organizations),
+			OrganizationKeyword::getOrganization, OrganizationKeyword::getKeyword);
+	}
+
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, List<OrganizationField>> fields(List<Organization> organizations) {
+		return groupByOrganization(organizations, fieldTagRepository.findAllByOrganizationInOrderById(organizations),
+			OrganizationFieldTag::getOrganization, OrganizationFieldTag::getField);
+	}
+
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, List<OrganizationLink>> links(List<Organization> organizations) {
+		return groupByOrganization(organizations, linkRepository.findAllByOrganizationInOrderById(organizations),
+			OrganizationLink::getOrganization, Function.identity());
+	}
+
+	// 심사 증빙은 소속 운영진에게만 보이고 그 외에는 null
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, String> proofLink(List<Organization> organizations, Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getProofLink);
+	}
+
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, String> proofFileUrl(List<Organization> organizations, Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getProofFileUrl);
+	}
+
+	// 미승인 사유도 소속 운영진에게만 보이고 그 외에는 null
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, String> rejectReason(List<Organization> organizations, Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getRejectReason);
+	}
+
+	// 값이 null이면 Map에서 빼서 null로 응답
+	private Map<Organization, String> manageableOnly(List<Organization> organizations, Principal principal,
+		Function<Organization, String> field) {
+		Set<Long> manageable = organizationService.getManageableOrganizationIds(userId(principal), organizations);
+		Map<Organization, String> result = new LinkedHashMap<>();
+		for (Organization organization : organizations) {
+			String value = field.apply(organization);
+			if (manageable.contains(organization.getId()) && value != null) {
+				result.put(organization, value);
+			}
+		}
+		return result;
+	}
+
+	// 로그인 회원 id, 비로그인이면 null
+	private static Long userId(Principal principal) {
+		if (principal instanceof Authentication authentication
+			&& authentication.getPrincipal() instanceof AuthUser authUser) {
+			return authUser.userId();
+		}
+		return null;
+	}
+
+	// 자식 항목을 단체 id로 묶어 value로 고른 값을 담고, GraphQL이 넘긴 부모 객체를 키로 반환
+	private static <T, R> Map<Organization, List<R>> groupByOrganization(List<Organization> organizations,
+		List<T> items, Function<T, Organization> owner, Function<T, R> value) {
+		Map<Long, List<R>> byOrganizationId = items.stream()
+			.collect(Collectors.groupingBy(item -> owner.apply(item).getId(),
+				Collectors.mapping(value, Collectors.toList())));
+		Map<Organization, List<R>> result = new LinkedHashMap<>();
+		for (Organization organization : organizations) {
+			result.put(organization, byOrganizationId.getOrDefault(organization.getId(), List.of()));
+		}
+		return result;
+	}
+
+}

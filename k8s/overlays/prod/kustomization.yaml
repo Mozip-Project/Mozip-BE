@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mozip
+
+resources:
+- ../../base
+- configmap.yaml
+- ingress.yaml
+- hpa.yaml
+
+images:
+- name: ghcr.io/mozip-project/mozip-api
+  newName: ghcr.io/mozip-project/mozip-api
+  newTag: 2f4efabc608db31071595de3ed9fa99f0c83c24a
+- name: ghcr.io/mozip-project/mozip-worker
+  newName: ghcr.io/mozip-project/mozip-worker
+  newTag: 2f4efabc608db31071595de3ed9fa99f0c83c24a
+
+
+patches:
+- path: api-patch.yaml
+  target:
+    group: apps
+    kind: Deployment
+    name: mozip-api
+    version: v1
+- path: worker-patch.yaml
+  target:
+    group: apps
+    kind: Deployment
+    name: mozip-worker
+    version: v1

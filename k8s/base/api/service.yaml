@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: mozip-api
+  labels:
+    app: mozip-api
+spec:
+  type: ClusterIP
+  selector:
+    app: mozip-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP

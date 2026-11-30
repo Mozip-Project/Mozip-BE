@@ -1,0 +1,158 @@
+package com.mozip.domain.organization.entity;
+
+import com.mozip.domain.school.entity.School;
+import com.mozip.global.common.BaseEntity;
+import com.mozip.global.common.ReviewStatus;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@Entity
+@Table(name = "organizations")
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Organization extends BaseEntity {
+
+	// reject_reason 컬럼 길이 (DDL, 디스코드 사유 입력칸 최대 길이와 같음)
+	public static final int REJECT_REASON_MAX_LENGTH = 500;
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
+
+	@Column(nullable = false, length = 50)
+	private String name;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 30)
+	private OrganizationType type;
+
+	// 학생회가 아니면 null
+	@Enumerated(EnumType.STRING)
+	@Column(length = 30)
+	private CouncilLevel councilLevel;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 30)
+	private OrganizationScope scope;
+
+	// 연합이면 null
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "school_id")
+	private School school;
+
+	@Column(nullable = false)
+	private boolean noTeam;
+
+	// 등록 심사용 증빙 (링크 또는 업로드 파일)
+	@Column(length = 500)
+	private String proofLink;
+
+	@Column(length = 500)
+	private String proofFileUrl;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 30)
+	private ReviewStatus reviewStatus;
+
+	// 미승인 사유, REJECTED일 때만 값이 있음
+	@Column(length = REJECT_REASON_MAX_LENGTH)
+	private String rejectReason;
+
+	// 프로필, 등록 직후에는 전부 null. 필드명은 호환을 위해 유지하지만 전체 URL이 아닌 S3 fileKey를 저장함
+	// (조회 시 GraphQL 리졸버가 FileService.presignGet으로 GET presigned URL을 만들어 응답)
+	@Column(length = 500)
+	private String logoUrl;
+
+	@Column(length = 40)
+	private String tagline;
+
+	@Column(columnDefinition = "TEXT")
+	private String description;
+
+	@Column(length = 255)
+	private String email;
+
+	private Organization(String name, OrganizationType type, CouncilLevel councilLevel, OrganizationScope scope,
+		School school, boolean noTeam, String proofLink, String proofFileUrl) {
+		this.name = name;
+		this.type = type;
+		this.councilLevel = councilLevel;
+		this.scope = scope;
+		this.school = school;
+		this.noTeam = noTeam;
+		this.proofLink = proofLink;
+		this.proofFileUrl = proofFileUrl;
+		this.reviewStatus = ReviewStatus.PENDING;
+	}
+
+	// 학생회는 세부 구분 필수
+	public static Organization create(String name, OrganizationType type, CouncilLevel councilLevel,
+		OrganizationScope scope, School school, boolean noTeam, String proofLink, String proofFileUrl) {
+		if ((type == OrganizationType.STUDENT_COUNCIL) != (councilLevel != null)) {
+			throw new IllegalArgumentException("학생회 세부 구분은 학생회에만, 반드시 지정해야 합니다.");
+		}
+		if (scope == OrganizationScope.UNION && school != null) {
+			throw new IllegalArgumentException("연합 단체에는 학교를 지정할 수 없습니다.");
+		}
+		return new Organization(name, type, councilLevel, scope, school, noTeam, proofLink, proofFileUrl);
+	}
+
+	// fileKey를 저장 (updateOrganizationLogo 전용 입력 경로). 다른 purpose로 발급받은 키 재사용은 호출하는 쪽(OrganizationService)에서 막음
+	public void updateLogo(String logoFileKey) {
+		this.logoUrl = logoFileKey;
+	}
+
+	// 로고는 updateLogo로만 바꿈 (키워드, 분야, 링크는 OrganizationService에서 교체)
+	public void updateProfile(String tagline, String description, String email) {
+		this.tagline = tagline;
+		this.description = description;
+		this.email = email;
+	}
+
+	// 심사는 한 번만, PENDING이 아니면 거부
+	public void approve() {
+		requirePending();
+		this.reviewStatus = ReviewStatus.APPROVED;
+	}
+
+	// 미승인은 사유 필수
+	public void reject(String reason) {
+		requirePending();
+		if (reason == null || reason.isBlank()) {
+			throw new IllegalArgumentException("미승인 사유는 비울 수 없습니다.");
+		}
+		if (reason.length() > REJECT_REASON_MAX_LENGTH) {
+			throw new IllegalArgumentException("미승인 사유는 " + REJECT_REASON_MAX_LENGTH + "자를 넘을 수 없습니다.");
+		}
+		this.reviewStatus = ReviewStatus.REJECTED;
+		this.rejectReason = reason;
+	}
+
+	public boolean isPending() {
+		return reviewStatus == ReviewStatus.PENDING;
+	}
+
+	private void requirePending() {
+		if (reviewStatus != ReviewStatus.PENDING) {
+			throw new IllegalArgumentException("심사 대기 중인 단체만 승인하거나 미승인할 수 있습니다. 현재 상태: " + reviewStatus);
+		}
+	}
+
+	public boolean isStudentCouncil() {
+		return type == OrganizationType.STUDENT_COUNCIL;
+	}
+
+}

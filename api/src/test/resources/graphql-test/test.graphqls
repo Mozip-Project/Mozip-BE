@@ -1,0 +1,10 @@
+# GraphqlExceptionResolverTest 전용 (메인 graphql/을 가리지 않게 폴더 분리)
+# 예외 처리만 검증하므로 인증 없이 호출할 수 있게 @public
+extend type Query {
+    testNotFound: String @public
+    testServerError: String @public
+    testUnexpected: String @public
+    testValidation(name: String): String @public
+    testReason: String @public
+    testConflict: String @public
+}

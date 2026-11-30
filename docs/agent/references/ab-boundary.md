@@ -1,0 +1,126 @@
+# A와 B의 도메인 경계
+
+백엔드는 두 명이 도메인을 나눠 맡는다. 다른 사람 영역의 엔티티나 테이블은 직접 바꾸지 않고, 필요한 기능은 아래 인터페이스로 요청한다. 경계가 바뀌면 이 표를 먼저 고친다.
+
+## 담당 도메인
+
+| 담당 | 도메인 (패키지) | 내용 |
+|---|---|---|
+| A | `auth`, `user`, `school` | 회원 가입과 로그인, 토큰, 학교 인증, 프로필 |
+| A | `posting` | 공고 작성, 게시, 목록과 검색 |
+| A | `application` | 지원서 작성, 임시 저장, 제출, 내 지원 내역 |
+| A | `payment` | 이용권, 무료 체험, UP 잔여권 |
+| A | 파일 업로드, 메일과 알림 발송 | S3 presigned URL, `MailSender`, `NotificationService` |
+| A | `global`, `devtools`, 인프라 | 공통 설정, 인증 우회, k8s와 배포 |
+| B | `organization` | 단체 생성과 프로필, 운영진(`Member`), 팀, 초대, 대표자 인수 |
+| B | `discord` | 단체 생성 심사 요청 메시지, 디스코드 Interactions 콜백 (#70) |
+| B | `evaluation` | 서류 평가 작성, 취합, 결과 확정 |
+| B | `interview` | 면접 시간 선택, 타임테이블 생성과 배정, 면접 평가 |
+| B | `message` | 결과 안내 메시지 작성, 발송, 전달 상태 |
+
+- `application`, `posting` 엔티티는 A 소유지만 B가 쓰는 결과 컬럼과 변경 메서드가 있다. 아래 "공유하는 엔티티" 참고
+- 양쪽이 다 쓰는 enum이나 공통 코드는 `global`에 두고 PR에서 상대를 리뷰어로 지정한다
+
+## 서로 호출하는 인터페이스
+
+쓰는 쪽이 먼저 필요하면 쓰는 쪽 PR에서 인터페이스와 임시 구현을 넣고, 만드는 쪽이 자기 순서에서 실제 구현으로 바꾼다 (결정 005). 임시 구현에는 `// TODO(A 이용권): ...`처럼 누구 몫인지 적는다. 전부 Security가 아니라 서비스에서 부르는 평범한 Spring 빈이다.
+
+| 인터페이스 | 소유 | 호출 | 상태 |
+|---|---|---|---|
+| `OrganizationAccessChecker.isOperatorOf(userId, organizationId)` | B | A (공고 게시 등 운영진 권한 검사) | 구현됨 (#36) |
+| `OrganizationAccessChecker.isRepresentativeOf(userId, organizationId)` | B | A, B | 구현됨 (#36) |
+| `OrganizationAccessChecker.getOrganization(organizationId)` | B | A (없으면 `ORG_404`) | 구현됨 (#36) |
+| `SubscriptionService.hasActivePlan(organizationId)` | A | A (`publishPosting`, #65) | 임시 구현 `TemporarySubscriptionService` (#65). 항상 true. 9단계(결제)에서 실제 구현으로 교체 |
+| `SubscriptionService.startFreeTrial(organizationId)` | A | B (단체 생성 직후) | 임시 구현 `TemporarySubscriptionService` (#65, 아무 것도 안 함). 9단계(결제)에서 A가 교체 |
+| 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
+| `OrganizationReviewNotifier.notifyApproved(organizationId)`, `notifyRejected(organizationId, rejectReason)` | A | B (단체 심사 결과가 커밋된 뒤 대표자에게 알림, #70) | 임시 구현 `TemporaryOrganizationReviewNotifier` (#70). 로그만 남김. A가 알림 기능(#48)을 만들면 실제 구현으로 교체 |
+| `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
+| `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
+| `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
+| `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
+| `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
+| `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
+| `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
+| `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 임시 구현. `DefaultPostingResultChecker` 안에서 항상 true (#91에서 클래스만 옮김). B가 최종 결과 확정을 구현하면 실제 구현으로 교체 |
+| `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
+| `InterviewAvailabilityService.save(applicationId, availableTimes)` | B | A (`saveApplicationDraft`에서 면접 가능 시간 저장, #69) | 구현됨 (#106). 열려 있는 블록의 시작 시각인지 확인하고 `Application.availableTimes`를 통째로 교체. 이 검증은 `ApplicationService`에서 옮겨 옴. 제출 뒤 재선택은 `reselect`(`selectInterviewTimes`) |
+| `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록과 저장 응답의 남은 수 계산에서 씀 (#90) |
+| `User.isSchoolVerified()` | A | A (`ApplicationService.submit`에서 학교 인증 확인, #76) | 구현됨 (#76). school, application이 둘 다 A 영역이라 별도 인터페이스 없이 엔티티 메서드로 바로 씀 |
+
+## 공유하는 엔티티
+
+| 엔티티 | 소유 | B가 쓰는 부분 | 상태 |
+|---|---|---|---|
+| `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). `decideDocResult`는 B가 추가함 (#91, `setDocResult`에서 호출). `decideFinalResult`는 아직 없음. `changeAvailableTimes`는 B가 추가함 (#106) |
+| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
+| `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
+
+## 아직 결정 안 된 것
+
+- `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직
+  `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
+  (결정 009)으로 이어서 연결해야 함
+
+- 위 표에서 "제안", "미정"인 항목은 A와 합의되면 "결정"으로 바꾸고 날짜를 적는다
+- 운영 DB `ddl-auto`를 `validate`로 바꿀지 (`db/README.md`)
+- 결정 006의 "Redis 리스너는 worker"는 비동기 작업 기준이고, 알림 SSE용 Redis 구독(`NotificationRedisListener`, #48)은
+  연결이 각 api 파드에 로컬로 있어 api에 둠. worker로 옮길지, 이런 "파드 로컬 상태가 필요한 리스너"를 예외로 문서화할지
+  확인 필요
+- `postings` 필터의 `fields`(활동 분야)는 기준 데이터(Organization 쪽 분류)가 아직 없어서 인자는 받지만 적용하지 않음 (#65).
+  B가 단체 쪽에 분야 데이터를 만들면 같이 연결 필요
+- `savePostingDraft`의 `PostingDraftInput`은 필드가 null이면 "그 값 유지"로 해석함 (명시적으로 비우는 것과 구분 안 됨).
+  실제로 필드를 null로 비워야 하는 경우가 생기면 다른 방식(예: 필드별 Optional 래핑)으로 바꿔야 함
+- `advancePostingStatus`/`deletePosting`은 `publishPosting`과 같은 방식으로 posting에서 organizationId를 꺼내 `isOperatorOf`로
+  검사함. "현재 단체" 쿠키(결정 007)는 아직 구현된 곳이 없어서(#66) 안 씀 — 쿠키 메커니즘이 생기면 다시 볼지 확인 필요
+- 게시된 공고를 중간 단계에서 바로 ENDED로 종료(조기 취소)할 수 있는지는 #66에서 결정 안 함.
+  `advancePostingStatus`는 "정해진 순서로만 전환"만 구현했고, FINAL_RESULT 다음에만 ENDED로 갈 수 있음. 조기 취소가 필요하면 별도 이슈
+- 단계 전환 시 알림(SCRAP_OPEN, POSTING_NOTICE 등) 발송은 #66 범위에 안 넣음. 알림 발송은 #48/#67(알림 기능)에서
+- #69(지원서) 이슈 원안과 다르게 구현한 부분
+  - `profileSnapshot`과 서류/최종 결과는 운영진에게만 보여야 한다고 적혀 있었는데, 지금은 지원자 본인도 그대로 봄.
+    별도 viewer 인지 리졸버가 필요해서 이번엔 생략함
+  - `docResult`/`finalResult`는 "결과 안내 발송 전에는 지원자에게 안 보여줌"만 구현했고(Posting 상태가 DOC_RESULT_NOTICE/FINAL_RESULT
+    이상이어야 실제 값, 그 전엔 PENDING), 운영진이라고 먼저 보여주는 구분은 안 함
+  - `getResultOf(applicationId)`를 B 임시 구현(항상 null)으로 두는 대신, 위 Posting 상태 기준 게이팅을 A가 직접 구현함.
+    `doc_result`/`final_result`가 이미 A 소유 `Application`의 컬럼이라 B 연결 없이도 구현 가능해서 그렇게 함
+  - `profileSnapshot`에 이름/연락처/학교만 담음. 학과·학년·활동 경험은 `User`에 아직 그 필드가 없어서 뺌 (회원 프로필 기능 필요)
+  - 지원 자격 검사는 학교 인증 여부만 함. 대학생·휴학생 허용 여부는 `User`에 재학 상태를 나타내는 필드가 없어서 검사 안 함
+  - DRAFT 지원서를 지원자가 지우는 기능은 안 만듦 (할 일/API 목록에 없었음)
+  - `Attachment.url`은 그냥 문자열로 저장만 함. #34(presigned URL)가 아직 안 머지돼서 실제 S3 발급/검증과는 연동 안 함
+    (#104에서 연동 완료. FILE 타입은 fileKey를 저장하고 조회 시 presigned GET URL로 변환)
+- 단체 로고(`Organization.logoUrl`) 저장 값이 전체 URL에서 S3 fileKey로 바뀜 (#104, 결정 009). 컬럼/필드 이름은 그대로지만
+  더 이상 바로 열리는 주소가 아니라서, B가 이 값을 직접 조합해서 쓰는 곳이 있으면 GraphQL `Organization.logoUrl`/
+  `OrganizationSummary.logoUrl` 조회로 바꿔야 함 (리졸버가 presigned GET URL로 변환해서 응답)
+- #76(학교 인증)에서 바꾼 것, B 확인 필요
+  - `ReviewStatus`(PENDING/APPROVED/REJECTED)를 `organization.entity`에서 `global.common`으로 옮김 (결정 010, proposed).
+    `organization` 패키지 파일 import가 바뀌었으니 B가 확인하고 합의되면 결정 상태를 accepted로
+  - B가 결과 안내 메일을 보낼 때는 `MailSender.send(...)`를 직접 부르지 않고 `MailTaskPublisher.publishSendMail(to, subject, body)`를 부른다.
+    실제 발송(`MailSender`/`SesMailSender`)은 worker에만 있고 api에서는 안 보임(결정 006). 메일은 HTML 없이 text 전용으로만 보냄
+  - `publishSendMail`은 `mozip:worker:mail-tasks` Redis Stream에 `{"type": "SEND_MAIL", "to", "subject", "body"}` 필드로 들어감.
+    worker가 실패하면 최초 시도 포함 총 4번(전달 횟수 기준) 시도하고, 다 소진하면 `mozip:worker:mail-tasks:dlq`로 옮김(`MailTaskRetrySweeper`).
+    학교 인증 메일만 예외로 재시도 없이 `mozip:worker:tasks`(pub/sub)를 그대로 씀 — 코드가 금방 만료돼서 재시도보다 재요청이 더 빠름
+  - 재학증명서 인증(`submitEnrollmentCertificate`)은 제거됨. 학교 인증은 메일 인증(`requestSchoolEmailVerification`/`verifySchoolEmail`)만 지원
+  - `requestSchoolEmailVerification`(인증번호 발송), `verifySchoolEmail`(인증번호 확인) 둘 다 `@public`. 로그인 불필요
+  - `verifySchoolEmail(email, code)`는 코드가 맞는지 확인하고 `Boolean!`을 반환함. 코드 불일치/만료/모르는 메일
+    도메인은 에러 없이 `false`로만 응답함. 성공하면 코드를 지우고 `school:verify:confirmed:{email}`을 10분간
+    남김(`SchoolEmailVerificationCodeRepository.CONFIRMED_TTL`) — 회원이나 학교 인증 레코드는 아직 안 만듦
+  - confirmed 상태인 메일로 `verifySchoolEmail`을 또 호출하면 SCHOOL_409(reason: EMAIL_ALREADY_CONFIRMED)를 던짐.
+    `requestSchoolEmailVerification`으로 새 코드를 받으면 이전 confirmed 상태는 지워짐(`saveCode`가 같이 지움)
+  - 인증번호 TTL은 5분(`SchoolEmailVerificationCodeRepository.CODE_TTL`), 6자리 랜덤 숫자
+  - `POST /auth/signup`은 `schoolEmail`만 받음(코드는 안 받음). 가입 전에 `verifySchoolEmail`로 그 메일의 confirmed
+    상태를 만들어 둬야 하고, 없거나 10분이 지났으면 SCHOOL_400(reason: EMAIL_NOT_VERIFIED)으로 막혀서 가입 자체가
+    학교 인증을 끝낸 상태로만 끝난다(결정 011). confirmed 확인과 소비, `SchoolVerification` 레코드 생성,
+    `user.school` 채움은 `SchoolVerificationService.verifyForSignup`/`completeSignupVerification`이 처리하고
+    `AuthService`는 결과만 씀
+  - 인증번호 요청/검증/confirmed 상태 로직은 `common/.../global/email/EmailVerificationCodeStore`(인터페이스)와
+    `RedisEmailVerificationCodeStore`(namespace로 키를 나누는 범용 구현)로 공통화돼 있음. `SchoolEmailVerificationCodeRepository`는
+    `namespace="school"`로 위임만 함. 단체 메일 인증처럼 같은 "메일 발송 → 코드 확인" 패턴이 필요하면 이 인터페이스를
+    다른 namespace로 재사용하면 됨(실제 메일 발송과 발송 상태 추적은 도메인마다 달라서 포함 안 함)
+- #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
+    `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`
+  - A 소유 코드에서 바꾼 것: `ApplicationService.submit`은 공고를 공유 잠금으로, `PostingService.advanceStatus`는 행 잠금으로 읽음.
+    단계 전환이나 서류 결과 확정 도중에 제출이 끼어들지 않게 하려는 것. 제출끼리는 서로 안 막음
+  - `isDocResultConfirmed`가 실제 값을 보게 되면서 DOC_RESULT_NOTICE로 넘어가는 A 테스트 3곳에 확정 시각을 채우는 줄을 넣음
+  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 배정은 아직 쓰는 곳이 없어서 안 봄
+  - 서류 결과 지정과 확정은 공고가 DOC_REVIEW일 때만 됨. 취합 조회와 평가 저장은 공고 상태를 안 봄 (모집 중에도 평가 저장 가능)
+  - 평가 저장, 결과 지정, 확정, 단계 전환은 모두 같은 공고 행을 잠그고 시작함
