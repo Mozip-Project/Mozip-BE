@@ -30,7 +30,6 @@ import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.service.OrganizationService;
@@ -38,6 +37,7 @@ import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.repository.SchoolRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 
 // 단체 생성이 커밋된 뒤에만 리스너가 돌기 때문에 @Transactional을 붙이지 않음 (데이터가 남아 unique 값은 난수로)

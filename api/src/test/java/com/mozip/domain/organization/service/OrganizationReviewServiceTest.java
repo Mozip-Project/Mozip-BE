@@ -15,10 +15,10 @@ import com.mozip.TestcontainersConfiguration;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.exception.OrganizationConflictReason;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.repository.OrganizationRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 
 import jakarta.persistence.EntityManager;

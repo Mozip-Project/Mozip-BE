@@ -5,10 +5,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.organization.entity.Organization;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.exception.OrganizationConflictReason;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.repository.OrganizationRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 
 import lombok.RequiredArgsConstructor;

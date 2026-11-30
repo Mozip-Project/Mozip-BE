@@ -9,8 +9,8 @@ import java.util.Optional;
 import com.mozip.domain.organization.entity.CouncilLevel;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
-import com.mozip.domain.organization.entity.ReviewStatus;
 import com.mozip.domain.organization.service.OrganizationCreatedEvent;
+import com.mozip.global.common.ReviewStatus;
 
 // 단체 등록 심사 메시지 본문과 버튼 custom_id 형식 (보내는 쪽과 Interactions 처리 쪽이 같이 씀)
 public final class DiscordReviewMessages {
