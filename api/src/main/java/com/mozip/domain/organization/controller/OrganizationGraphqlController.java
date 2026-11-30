@@ -124,6 +124,16 @@ public class OrganizationGraphqlController {
 	}
 
 	@MutationMapping
+	public Invitation declineInvitation(@Argument String code, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.declineInvitation(authUser.userId(), code);
+	}
+
+	@MutationMapping
+	public Invitation cancelInvitation(@Argument Long invitationId, @AuthenticationPrincipal AuthUser authUser) {
+		return invitationService.cancelInvitation(authUser.userId(), invitationId);
+	}
+
+	@MutationMapping
 	public List<Team> saveTeams(@Argument Long organizationId, @Argument List<TeamInput> teams,
 		@AuthenticationPrincipal AuthUser authUser) {
 		return teamService.saveTeams(authUser.userId(), organizationId, teams);

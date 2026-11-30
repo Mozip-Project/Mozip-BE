@@ -13,6 +13,10 @@ data:
   # 이 버킷에 접근하는 IAM 사용자(secret의 AWS_ACCESS_KEY_ID)에 s3:PutObject, s3:GetObject 권한 필요
   S3_BUCKET: "mozip-prod-assets"
   AWS_REGION: "ap-northeast-2"
+  # worker에서만 씀. SES 준비(샌드박스 해제, 도메인 identity) 끝나면 "ses"로 바꿔야 실제 발송됨
+  MAIL_PROVIDER: "logging"
+  MAIL_SENDER_ADDRESS: "noreply@mo-zip.com"
+  MAIL_SENDER_NAME: "모집"
   # 단체 생성 심사 디스코드 연동. 공개키와 허용 역할/사용자를 채운 뒤 true로 바꾼다 (봇 토큰은 mozip-secret의 DISCORD_BOT_TOKEN)
   DISCORD_ENABLED: "true"
   # 디스코드 개발자 콘솔 General Information의 Public Key. 비면 Interactions 요청은 전부 401
