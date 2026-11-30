@@ -12,6 +12,7 @@ spring:
     redis:
       host: localhost
       port: 6379
+      timeout: 2s
   jpa:
     hibernate:
       # 로컬에서는 엔티티 기준으로 테이블 자동 생성 및 수정
@@ -30,7 +31,6 @@ jwt:
 aws:
   s3:
     bucket: mozip-local
-    cdn-domain: https://mozip-local.s3.ap-northeast-2.amazonaws.com
 
 auth:
   # 인증 우회 켜기: AUTH_BYPASS_ENABLED=true (설정은 application.yml)

@@ -99,7 +99,7 @@ class AuthBypassIntegrationTest {
 	@Transactional
 	@DisplayName("앱 시작 시 개발용 운영진은 개발용 단체의 대표자로 등록된다")
 	void devOperatorIsRepresentativeOfSeedOrganization() {
-		List<Member> memberships = memberRepository.findAllByUserId(userId(MockRole.OPERATOR));
+		List<Member> memberships = memberRepository.findAllByUserIdAndLeftAtIsNull(userId(MockRole.OPERATOR));
 
 		assertThat(memberships).hasSize(1);
 		assertThat(memberships.getFirst().getRole()).isEqualTo(MemberRole.REPRESENTATIVE);
@@ -137,7 +137,7 @@ class AuthBypassIntegrationTest {
 		List<Posting> postings = seedPostings();
 		assertThat(postings).hasSize(1);
 		assertThat(applicationService.getSubmittedApplications(postings.getFirst().getId())).hasSize(10);
-		assertThat(memberRepository.findAllByUserId(userId(MockRole.OPERATOR))).hasSize(1);
+		assertThat(memberRepository.findAllByUserIdAndLeftAtIsNull(userId(MockRole.OPERATOR))).hasSize(1);
 	}
 
 	@Test
@@ -209,7 +209,7 @@ class AuthBypassIntegrationTest {
 	}
 
 	private List<Posting> seedPostings() {
-		Member membership = memberRepository.findAllByUserId(userId(MockRole.OPERATOR)).getFirst();
+		Member membership = memberRepository.findAllByUserIdAndLeftAtIsNull(userId(MockRole.OPERATOR)).getFirst();
 		return postingRepository
 			.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(membership.getOrganization(),
 				List.of(PostingStatus.values()))

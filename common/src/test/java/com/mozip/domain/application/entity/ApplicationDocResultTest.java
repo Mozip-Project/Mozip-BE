@@ -61,7 +61,7 @@ class ApplicationDocResultTest {
 
 	private Application submitted() {
 		Application application = Application.create(posting, null, user);
-		application.submit("{}");
+		application.submit("{}", LocalDateTime.now());
 		return application;
 	}
 

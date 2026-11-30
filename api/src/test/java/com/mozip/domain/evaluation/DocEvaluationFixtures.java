@@ -74,14 +74,15 @@ public class DocEvaluationFixtures {
 	public Posting posting(Organization organization, boolean docScorePerQuestion) {
 		Posting posting = Posting.create(organization, "취합 테스트 공고 " + System.nanoTime());
 		posting.updateQuestionsStep(docScorePerQuestion);
-		posting.advanceStatus(PostingStatus.DOC_REVIEW);
+		posting.publishNow(LocalDateTime.now());
+		posting.advanceStatus(PostingStatus.DOC_REVIEW, LocalDateTime.now());
 		return postingRepository.save(posting);
 	}
 
 	// 아직 모집 중(RECRUITING)인 공고
 	public Posting recruitingPosting(Organization organization) {
 		Posting posting = Posting.create(organization, "모집 중 테스트 공고 " + System.nanoTime());
-		posting.advanceStatus(PostingStatus.RECRUITING);
+		posting.publishNow(LocalDateTime.now());
 		return postingRepository.save(posting);
 	}
 
@@ -97,7 +98,7 @@ public class DocEvaluationFixtures {
 	// 제출된 지원서. 지원자 회원도 같이 만듦
 	public Application submitted(Posting posting, Position position, String applicantName) {
 		Application application = Application.create(posting, position, user(applicantName));
-		application.submit("{}");
+		application.submit("{}", LocalDateTime.now());
 		return applicationRepository.save(application);
 	}
 
