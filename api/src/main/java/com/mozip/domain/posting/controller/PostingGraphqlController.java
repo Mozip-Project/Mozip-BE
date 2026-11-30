@@ -161,6 +161,16 @@ public class PostingGraphqlController {
 			.collect(Collectors.toMap(Function.identity(), card -> positionsByPosting.get(card.posting())));
 	}
 
+	@BatchMapping(typeName = "Position", field = "posting")
+	public Map<Position, Posting> positionPosting(List<Position> positions) {
+		return groupToOne(positions, Position::getPosting, Posting::getId, postingRepository::findAllById);
+	}
+
+	@BatchMapping(typeName = "Question", field = "posting")
+	public Map<Question, Posting> questionPosting(List<Question> questions) {
+		return groupToOne(questions, Question::getPosting, Posting::getId, postingRepository::findAllById);
+	}
+
 	@BatchMapping(typeName = "Position", field = "team")
 	public Map<Position, Team> team(List<Position> positions) {
 		return groupToOne(positions, Position::getTeam, Team::getId, teamRepository::findAllById);

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -79,6 +80,35 @@ class DocEvaluationRepositoryTest {
 		User applicant = userRepository.save(User.create("01055550002", "encoded", "지원자", false, LocalDateTime.now()));
 		posting = postingRepository.save(Posting.create(organization, "평가 공고"));
 		application = applicationRepository.save(Application.create(posting, null, applicant));
+	}
+
+	@Test
+	@DisplayName("미평가 조회는 해당 공고의 제출 지원서만 포함하고 다른 운영진의 저장 여부에는 영향받지 않는다")
+	void unevaluatedApplicationsAreScopedToPostingAndOperator() {
+		application.submit("{}", LocalDateTime.now());
+		User other = userRepository.save(User.create("01055550003", "encoded", "다른 운영진", false, LocalDateTime.now()));
+		Member otherMember = memberRepository.save(
+			Member.create(member.getOrganization(), other, null, MemberRole.OPERATOR));
+		DocEvaluation others = DocEvaluation.create(application, otherMember);
+		others.submit(Opinion.PASS, List.of(), null, LocalDateTime.now());
+		docEvaluationRepository.save(others);
+		applicationRepository.save(Application.create(posting, null, other));
+		Posting otherPosting = postingRepository.save(Posting.create(member.getOrganization(), "다른 공고"));
+		Application otherApplication = Application.create(otherPosting, null, application.getUser());
+		otherApplication.submit("{}", LocalDateTime.now());
+		applicationRepository.save(otherApplication);
+
+		assertThat(docEvaluationRepository.countUnevaluatedApplications(posting.getId(), operator.getId())).isEqualTo(1);
+		assertThat(docEvaluationRepository.findNextUnevaluatedApplicationIds(posting.getId(), operator.getId(), -1L,
+			PageRequest.of(0, 1))).containsExactly(application.getId());
+
+		DocEvaluation mine = docEvaluationRepository.save(DocEvaluation.create(application, member));
+		assertThat(docEvaluationRepository.countUnevaluatedApplications(posting.getId(), operator.getId())).isEqualTo(1);
+		mine.submit(Opinion.PASS, List.of(), null, LocalDateTime.now());
+		docEvaluationRepository.flush();
+		assertThat(docEvaluationRepository.countUnevaluatedApplications(posting.getId(), operator.getId())).isZero();
+		assertThat(docEvaluationRepository.findNextUnevaluatedApplicationIds(posting.getId(), operator.getId(), -1L,
+			PageRequest.of(0, 1))).isEmpty();
 	}
 
 	@Test

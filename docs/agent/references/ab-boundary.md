@@ -44,7 +44,7 @@
 | `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 임시 구현. `DefaultPostingResultChecker` 안에서 항상 true (#91에서 클래스만 옮김). B가 최종 결과 확정을 구현하면 실제 구현으로 교체 |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
 | `InterviewAvailabilityService.save(applicationId, availableTimes)` | B | A (`saveApplicationDraft`에서 면접 가능 시간 저장, #69) | 구현됨 (#106). 열려 있는 블록의 시작 시각인지 확인하고 `Application.availableTimes`를 통째로 교체. 이 검증은 `ApplicationService`에서 옮겨 옴. 제출 뒤 재선택은 `reselect`(`selectInterviewTimes`) |
-| `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록과 저장 응답의 남은 수 계산에서 씀 (#90) |
+| `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록에서 씀 (#90). 저장 응답의 남은 수와 다음 지원서 ID는 `DocEvaluationRepository`의 전용 조회를 씀 (#129) |
 | `User.isSchoolVerified()` | A | A (`ApplicationService.submit`에서 학교 인증 확인, #76) | 구현됨 (#76). school, application이 둘 다 A 영역이라 별도 인터페이스 없이 엔티티 메서드로 바로 씀 |
 
 ## 공유하는 엔티티

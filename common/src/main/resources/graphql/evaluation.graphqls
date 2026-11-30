@@ -104,7 +104,7 @@ type PositionCount {
 input SaveDocEvaluationInput {
     applicationId: ID!
     opinion: Opinion
-    "posting.docScorePerQuestion = true일 때만 쓴다. 아니면 보내도 저장하지 않는다"
+    "posting.docScorePerQuestion = true일 때만 쓴다. 저장 버튼에서는 답변이 있는 문항의 점수가 필수이며 파일/링크 문항과 빈 답변은 제외한다. false이면 점수 범위, 소속, 중복을 검증하지 않고 저장하지 않는다"
     scores: [DocScoreInput!]
     "최대 300자"
     memo: String

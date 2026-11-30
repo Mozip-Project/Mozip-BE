@@ -35,6 +35,7 @@ import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
 import com.mozip.domain.organization.repository.OrganizationKeywordRepository;
 import com.mozip.domain.organization.repository.OrganizationLinkRepository;
+import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.organization.service.InvitationService;
 import com.mozip.domain.organization.service.InviteProperties;
@@ -43,6 +44,8 @@ import com.mozip.domain.organization.service.OrganizationService;
 import com.mozip.domain.organization.service.RepresentativeTransferService;
 import com.mozip.domain.organization.service.TeamService;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.school.entity.School;
+import com.mozip.domain.school.repository.SchoolRepository;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 import com.mozip.global.security.AuthUser;
@@ -65,6 +68,8 @@ public class OrganizationGraphqlController {
 	private final OrganizationKeywordRepository keywordRepository;
 	private final OrganizationFieldTagRepository fieldTagRepository;
 	private final OrganizationLinkRepository linkRepository;
+	private final OrganizationRepository organizationRepository;
+	private final SchoolRepository schoolRepository;
 	private final FileService fileService;
 
 	@MutationMapping
@@ -182,6 +187,31 @@ public class OrganizationGraphqlController {
 
 	private String presignedLogoUrl(Organization organization) {
 		return organization.getLogoUrl() == null ? null : fileService.presignGet(organization.getLogoUrl());
+	}
+
+	// 공고, 지원서 등에서 단체만 배치 조회한 경우에도 학교를 별도로 묶어 읽음
+	@BatchMapping(typeName = "Organization", field = "school")
+	public Map<Organization, School> school(List<Organization> organizations) {
+		List<Long> schoolIds = organizations.stream().filter(organization -> organization.getSchool() != null)
+			.map(organization -> organization.getSchool().getId()).distinct().toList();
+		Map<Long, School> schools = schoolRepository.findAllById(schoolIds).stream()
+			.collect(Collectors.toMap(School::getId, Function.identity()));
+		return organizations.stream().filter(organization -> organization.getSchool() != null)
+			.collect(Collectors.toMap(Function.identity(), organization -> schools.get(organization.getSchool().getId())));
+	}
+
+	@BatchMapping(typeName = "OrganizationSummary", field = "school")
+	public Map<Organization, School> summarySchool(List<Organization> organizations) {
+		return school(organizations);
+	}
+
+	@BatchMapping(typeName = "Team", field = "organization")
+	public Map<Team, Organization> teamOrganization(List<Team> teams) {
+		List<Long> organizationIds = teams.stream().map(team -> team.getOrganization().getId()).distinct().toList();
+		Map<Long, Organization> organizations = organizationRepository.findAllById(organizationIds).stream()
+			.collect(Collectors.toMap(Organization::getId, Function.identity()));
+		return teams.stream().collect(Collectors.toMap(Function.identity(),
+			team -> organizations.get(team.getOrganization().getId())));
 	}
 
 	@BatchMapping(typeName = "Organization")
