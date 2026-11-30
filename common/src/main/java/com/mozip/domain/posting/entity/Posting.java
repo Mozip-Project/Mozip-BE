@@ -195,6 +195,11 @@ public class Posting extends BaseEntity {
 		advanceDraftStep(4);
 	}
 
+	// 면접 질문 저장 때 같이 정함 (InterviewQuestion 목록은 리포지토리에서 통째로 교체). 작성 단계는 건드리지 않음
+	public void changeInterviewScorePerQuestion(boolean interviewScorePerQuestion) {
+		this.interviewScorePerQuestion = interviewScorePerQuestion;
+	}
+
 	// publishedAt/bumpedAt은 LocalDateTimeScalar가 서울 시각으로 저장한 recruitStartAt/recruitEndAt과 비교되므로,
 	// now도 호출하는 쪽(PostingService)에서 서울 시각 기준으로 넘겨받음 (closingSoon과 같은 이유)
 	public void publishNow(LocalDateTime now) {

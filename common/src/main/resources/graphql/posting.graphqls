@@ -95,6 +95,7 @@ type Posting {
     images: [PostingImage!]!
     positions: [Position!]!
     questions: [Question!]!
+    "면접 질문, 공고 단체 운영진에게만 보이고 그 외에는 빈 배열"
     interviewQuestions: [InterviewQuestion!]!
     interviewTimeRanges: [InterviewTimeRange!]!
     createdAt: DateTime!

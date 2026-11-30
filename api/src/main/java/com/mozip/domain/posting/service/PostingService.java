@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mozip.domain.evaluation.service.PostingResultChecker;
 import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.interview.repository.InterviewQuestionRepository;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
@@ -75,6 +76,7 @@ public class PostingService {
 	private final QuestionRepository questionRepository;
 	private final PostingImageRepository postingImageRepository;
 	private final InterviewTimeRangeRepository interviewTimeRangeRepository;
+	private final InterviewQuestionRepository interviewQuestionRepository;
 	private final ScrapRepository scrapRepository;
 	private final ReportRepository reportRepository;
 	private final TeamRepository teamRepository;
@@ -168,6 +170,7 @@ public class PostingService {
 		}
 
 		questionRepository.deleteAllByPosting(posting);
+		interviewQuestionRepository.deleteAllByPosting(posting);
 		interviewTimeRangeRepository.deleteAllByPosting(posting);
 		positionRepository.deleteAllByPosting(posting);
 		postingImageRepository.deleteAllByPosting(posting);
