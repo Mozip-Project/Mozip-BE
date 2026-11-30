@@ -22,6 +22,20 @@ extend type Query {
         sort: ApplicationSort = SUBMITTED_DESC
     ): [DocEvaluationApplicationRow!]!
 
+    """
+    지원자 관리 화면의 지원서 목록, 공고 단체 운영진만. 제출된 지원서만 나오고 page는 1부터, 한 쪽에 10건.
+    공고 없으면 POSTING_404, 운영진 아니면 COMMON_403, page가 1 미만이거나 positionId가 이 공고 포지션이 아니면 COMMON_400
+    """
+    postingApplications(
+        postingId: ID!
+        "포지션 탭, null이면 전체. 포지션 없는 모집은 항상 null"
+        positionId: ID
+        "지원자 이름 부분 일치. 탭 숫자도 이 검색어 기준으로 센다"
+        keyword: String
+        sort: ApplicationSort = SUBMITTED_DESC
+        page: Int = 1
+    ): PostingApplicationPage!
+
     "이 지원서에 내가 쓴 서류 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
     myDocEvaluation(applicationId: ID!): DocEvaluation
 }
@@ -93,6 +107,25 @@ type DocEvaluationTabCounts {
     all: Int!
     notEvaluated: Int!
     evaluated: Int!
+}
+
+type PostingApplicationPage {
+    rows: [PostingApplicationRow!]!
+    "전체 탭 숫자. 검색어만 적용하고 포지션 탭은 무시"
+    totalCount: Int!
+    "검색어만 적용한 포지션별 건수, 공고의 포지션 순서대로. 포지션 없는 모집이면 빈 배열"
+    positionCounts: [PositionCount!]!
+    page: Int!
+    "포지션 탭과 검색어를 모두 적용한 건수로 센 쪽 수. 결과가 없으면 0"
+    totalPages: Int!
+}
+
+type PostingApplicationRow {
+    application: Application!
+    "운영진이 지정한 서류 결과. 지원자에게 가려지는 application.docResult와 달리 공고 단계와 상관없이 실제 값"
+    docResult: DocResult!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 결과 발표 전에도 실제 값"
+    finalResult: FinalResult!
 }
 
 "포지션별 지원서 수. 지원자 관리, 서류 평가, 취합 목록이 같이 쓴다"
