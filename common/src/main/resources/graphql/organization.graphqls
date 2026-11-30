@@ -77,6 +77,7 @@ type Organization {
     scope: OrganizationScope!
     "연합이면 null"
     school: School
+    "조회마다 새로 발급되는 GET presigned URL. 오래 저장하지 말고 다시 조회해서 사용"
     logoUrl: String
     "한 줄 소개"
     tagline: String
@@ -108,6 +109,7 @@ type Organization {
 type OrganizationSummary {
     id: ID!
     name: String!
+    "조회마다 새로 발급되는 GET presigned URL. 오래 저장하지 말고 다시 조회해서 사용"
     logoUrl: String
     "연합이면 null"
     school: School
@@ -150,7 +152,7 @@ type Invitation {
     inviteeContact: String!
     "합류 시 배정할 팀, null = 팀 미지정"
     team: Team
-    "초대 수락 코드 (acceptInvitation의 code). 초대받은 사람 알림 링크에 실림"
+    "초대 수락 코드 (acceptInvitation, declineInvitation의 code). 초대받은 사람 알림 링크에 실림"
     code: String!
     status: InvitationStatus!
     "발송 후 7일"
@@ -201,10 +203,8 @@ input CreateOrganizationInput {
     proofFileUrl: String
 }
 
-"단체 프로필 수정 입력. 단체명은 바꿀 수 없음 (관리자 문의). 키워드/분야/링크는 보낸 목록으로 전체 교체"
+"단체 프로필 수정 입력. 단체명은 바꿀 수 없음 (관리자 문의). 키워드/분야/링크는 보낸 목록으로 전체 교체. 로고는 updateOrganizationLogo로 따로 바꿈"
 input UpdateOrganizationInput {
-    "업로드 URL 발급으로 받은 fileUrl, null이나 빈 문자열이면 기본 이미지로 초기화. http/https 주소만 받음"
-    logoUrl: String
     "한 줄 소개, 최대 40자"
     tagline: String!
     description: String
@@ -249,6 +249,10 @@ extend type Mutation {
     createInviteLink(organizationId: ID!): InviteLink!
     "개인 초대 코드 또는 공용 링크 토큰으로 합류해 OPERATOR가 됨. 없는 코드 MEMBER_404, 만료 MEMBER_410, 처리된 초대 MEMBER_409 (reason ALREADY_HANDLED), 이미 운영진 MEMBER_409 (reason ALREADY_MEMBER). 개인 초대는 초대받은 회원(휴대폰 일치)만 수락 가능 (아니면 COMMON_403). 합류하면 그 단체에서 같은 회원에게 걸려 있던 다른 대기 초대는 CANCELED가 됨"
     acceptInvitation(code: String!): Member!
+    "개인 초대 거절, 초대받은 회원(휴대폰 일치)만 (아니면 COMMON_403). 대기 중인 초대를 DECLINED로 바꿈. 없는 코드나 공용 링크 토큰 MEMBER_404, 만료 MEMBER_410, 처리된 초대 MEMBER_409 (reason ALREADY_HANDLED). 거절한 연락처로는 다시 초대할 수 있음"
+    declineInvitation(code: String!): Invitation!
+    "보낸 개인 초대 취소, 그 단체 운영진이면 누가 보낸 초대든 가능 (아니면 COMMON_403). 대기 중인 초대를 CANCELED로 바꾸고 만료된 대기 초대도 취소됨. 없는 초대 MEMBER_404, 처리된 초대 MEMBER_409 (reason ALREADY_HANDLED). 취소한 연락처로는 다시 초대할 수 있음"
+    cancelInvitation(invitationId: ID!): Invitation!
     "팀 목록 전체 교체, 그 단체 운영진만. 배열 순서가 sortOrder. 목록에서 빠진 팀은 삭제하고 소속 운영진은 팀 미지정으로. 팀 없는 단체면 COMMON_400 (reason NO_TEAM_ORGANIZATION), 공고 포지션이 쓰는 팀을 빼면 TEAM_409. 이름 규칙 위반 reason TEAM_NAME_INVALID / TEAM_DUPLICATED, 다른 단체 팀 id는 TEAM_NOT_FOUND"
     saveTeams(organizationId: ID!, teams: [TeamInput!]!): [Team!]!
     "대표자 인수 요청, 그 단체 대표자만 (아니면 COMMON_403). 대상은 같은 단체 운영진 (없거나 나갔으면 MEMBER_404, 본인이면 COMMON_400 reason TRANSFER_TO_SELF). 대기 중 요청이 있으면 MEMBER_409 (reason TRANSFER_IN_PROGRESS). 대상에게 TRANSFER_REQUEST 알림"

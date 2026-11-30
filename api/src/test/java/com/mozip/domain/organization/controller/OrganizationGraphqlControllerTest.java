@@ -584,6 +584,53 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("초대받은 회원이 거절하면 DECLINED, 운영진이 취소하면 CANCELED로 응답하고 처리된 초대는 MEMBER_409다")
+	void declineAndCancelInvitation() {
+		User representative = saveUser();
+		User invitee = saveUser();
+		HttpGraphQlTester asRepresentative = asUser(representative);
+		String organizationId = createOrganization(asRepresentative);
+		String invite = """
+			mutation($organizationId: ID!, $contact: String!) {
+				inviteMember(organizationId: $organizationId, contact: $contact) { id code }
+			}
+			""";
+		String cancel = "mutation($invitationId: ID!) { cancelInvitation(invitationId: $invitationId) { id status } }";
+
+		String code = asRepresentative.document(invite)
+			.variable("organizationId", organizationId)
+			.variable("contact", invitee.getPhone())
+			.execute()
+			.path("inviteMember.code").entity(String.class).get();
+		asUser(invitee).document("mutation($code: String!) { declineInvitation(code: $code) { status invitee { id } } }")
+			.variable("code", code)
+			.execute()
+			.path("declineInvitation.status").entity(String.class).isEqualTo("DECLINED")
+			.path("declineInvitation.invitee.id").entity(String.class).isEqualTo(invitee.getId().toString());
+
+		String invitationId = asRepresentative.document(invite)
+			.variable("organizationId", organizationId)
+			.variable("contact", invitee.getPhone())
+			.execute()
+			.path("inviteMember.id").entity(String.class).get();
+		asUser(invitee).document(cancel)
+			.variable("invitationId", invitationId)
+			.execute()
+			.errors()
+			.expect(e -> e.getErrorType() == ErrorType.FORBIDDEN && "COMMON_403".equals(e.getExtensions().get("code")));
+		asRepresentative.document(cancel)
+			.variable("invitationId", invitationId)
+			.execute()
+			.path("cancelInvitation.status").entity(String.class).isEqualTo("CANCELED");
+		asRepresentative.document(cancel)
+			.variable("invitationId", invitationId)
+			.execute()
+			.errors()
+			.expect(e -> "MEMBER_409".equals(e.getExtensions().get("code"))
+				&& "ALREADY_HANDLED".equals(e.getExtensions().get("reason")));
+	}
+
+	@Test
 	@DisplayName("증빙 링크가 http, https 주소가 아니면 COMMON_400이다")
 	void proofLinkMustBeHttp() {
 		asUser(saveUser()).document(CREATE)

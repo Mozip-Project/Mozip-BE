@@ -1,3 +1,4 @@
+
 # 에러 코드 표
 
 `ErrorCodeRegistry`가 기동 시 모든 `ErrorCode` enum을 스캔하므로 코드가 겹치면 앱이 뜨지 않는다. 코드를 추가하거나 바꾸면 이 표를 같은 PR에서 갱신한다. 형식 규칙은 `../rules/error.md`.
@@ -54,7 +55,7 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `MEMBER_404` | 404 | `MEMBER_NOT_FOUND` | 운영진 없음, 이미 내보낸 운영진, 없는 초대 코드나 대표자 인수 요청. 그 단체 소속이 아닌 사람이 `removeMember`를 부르면 있어도 같음 |
+| `MEMBER_404` | 404 | `MEMBER_NOT_FOUND` | 운영진 없음, 이미 내보낸 운영진, 없는 초대 코드, 없는 초대 id, 대표자 인수 요청. 그 단체 소속이 아닌 사람이 `removeMember`를 부르면 있어도 같음 |
 | `MEMBER_409` | 409 | `MEMBER_CONFLICT` | 지금 운영진 상태로는 처리할 수 없음 (`MemberReason`으로 구분) |
 | `MEMBER_410` | 410 | `INVITATION_EXPIRED` | 만료된 개인 초대나 공용 링크 |
 
@@ -74,9 +75,16 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `POSTING_404` | 404 | `NOT_FOUND` | 공고 없음. DRAFT인데 그 단체 운영진이 아니면 있어도 이 코드로 숨김 |
+| `POSTING_404` | 404 | `NOT_FOUND` | 공고 없음. DRAFT인데 그 단체 운영진이 아니면 있어도 이 코드로 숨김. 스크랩·신고 대상 조회에도 똑같이 적용 (#74) |
 | `POSTING_409` | 409 | `CONFLICT` | `reason`으로 구분 (`PostingConflictReason`) |
 | `POSTING_400` | 400 | `INVALID_INPUT` | `publishPosting`에서 필수 단계 누락. `fieldErrors`에 어느 단계인지 담김 |
+
+## 공고 신고 (`ReportErrorCode`, #74)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `REPORT_409` | 409 | `CONFLICT` | 같은 회원이 같은 공고를 두 번 신고. 상황이 하나뿐이라 reason 없음 |
+| `COMMON_400` | 400 | `INVALID_INPUT` | `reportPosting`의 `detail`이 300자 초과 (#74) |
 
 ## 지원서 (`ApplicationErrorCode`, #69)
 
@@ -92,6 +100,20 @@
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
 | `INTERVIEW_409` | 409 | `CONFLICT` | `reason`으로 구분 (`InterviewConflictReason`) |
+
+## 메시지 (`MessageErrorCode`, #95)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `MESSAGE_409` | 409 | `CONFLICT` | `reason`으로 구분 (`MessageConflictReason`) |
+| `MESSAGE_422` | 422 | `NOT_SENDABLE` | `sendMessages`에서 발송 조건을 못 채움. `reason`으로 구분 (`MessageSendReason`) |
+
+## 평가 (`EvaluationErrorCode`, #90)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `EVALUATION_404` | 404 | `APPLICATION_NOT_FOUND` | 평가할 지원서 없음. 아직 제출 전(DRAFT)인 지원서도 같음 |
+| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하려 함 |
 
 ## reason enum
 
@@ -109,6 +131,10 @@
 | `ApplicationInputReason` | `COMMON_400` | `POSITION_FROM_ANOTHER_POSTING`, `QUESTION_FROM_ANOTHER_POSTING`, `QUESTION_NOT_FOR_POSITION`, `AVAILABLE_TIME_NOT_OPEN`(면접 가능 시간이 열려 있는 블록의 시작 시각이 아님. `selectInterviewTimes`도 같은 값을 씀, #106), `ATTACHMENT_NOT_ALLOWED_FOR_QUESTION_TYPE`(FILE_LINK가 아닌 문항에 첨부를 보냄), `INVALID_ATTACHMENT_URL`(LINK가 http/https가 아니거나 FILE이 presigned 경로가 아님) (#69) |
 | `InterviewInputReason` | `COMMON_400` | `NO_INTERVIEW`(면접 없는 공고의 지원서), `AVAILABLE_TIMES_REQUIRED`(면접 가능 시간을 하나도 안 고름) (#106) |
 | `InterviewConflictReason` | `INTERVIEW_409` | `TIMETABLE_CONFIRMED`(타임테이블 확정 뒤 면접 가능 시간을 바꾸려 함, #106) |
+| `MessageConflictReason` | `MESSAGE_409` | `RESULT_NOT_CONFIRMED`(서류 결과 확정 전), `ALREADY_SENT`(이미 SENDING 또는 SENT인 메시지를 수정하거나 다시 발송하려 함), `CONCURRENT_SAVE`(같은 대상의 첫 저장이 동시에 들어옴, 다시 요청하면 됨) (#95) |
+| `MessageSendReason` | `MESSAGE_422` | `MESSAGE_NOT_SAVED`(저장한 초안 없음), `EMPTY_MESSAGE`(제목 또는 본문이 빈 값), `NO_RECIPIENTS`(받는 사람 0명), `NO_SENDABLE_RECIPIENTS`(받는 사람 전원이 이메일 경고) (#95) |
+| `MessageInputReason` | `COMMON_400` | `UNSUPPORTED_TYPE`(type이 DOC_RESULT가 아님), `INVALID_TARGET`(target이 PASS/FAIL이 아님), `SUBJECT_REQUIRED`, `SUBJECT_TOO_LONG`(제목 1~100자), `BODY_REQUIRED`, `BODY_TOO_LONG`(본문 1~1,000자), `TARGETS_REQUIRED`(발송 대상이 비어 있음), `DUPLICATE_TARGET`(같은 대상이 두 번) (#95) |
+| `DocEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장인데 의견이 없음), `SCORE_REQUIRED`(저장인데 적용 문항 점수가 빠짐), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 문항) (#90) |
 
 ## fieldErrors를 응답에 담는 BusinessException
 
