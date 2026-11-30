@@ -379,7 +379,7 @@ class MessageGraphqlControllerTest {
 		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"), ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
-			null, null, null, null, null, null, null, null,
+			null, null, null, null, null, null, null,
 			null, null);
 	}
 
@@ -387,7 +387,7 @@ class MessageGraphqlControllerTest {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			true, List.of(),
-			null, null, null, null, null, null, null, null,
+			null, null, null, null, null, null, null,
 			null, null);
 	}
 
@@ -395,7 +395,7 @@ class MessageGraphqlControllerTest {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			null, null,
-			null, null, null, null, null, null, null, null,
+			null, null, null, null, null, null, null,
 			true, questions);
 	}
 
