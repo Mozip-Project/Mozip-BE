@@ -18,6 +18,9 @@ public interface InvitationRepository extends JpaRepository<Invitation, Long> {
 	@Query("select i from Invitation i join fetch i.organization o left join fetch o.school left join fetch i.team where i.code = :code")
 	Optional<Invitation> findWithOrganizationAndTeamByCode(@Param("code") String code);
 
+	@Query("select i from Invitation i join fetch i.organization o left join fetch o.school left join fetch i.team where i.id = :id")
+	Optional<Invitation> findWithOrganizationAndTeamById(@Param("id") Long id);
+
 	List<Invitation> findAllByOrganizationIdAndInviteeContactAndStatus(Long organizationId, String inviteeContact,
 		InvitationStatus status);
 
