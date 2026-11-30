@@ -55,7 +55,7 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `MEMBER_404` | 404 | `MEMBER_NOT_FOUND` | 운영진 없음, 이미 내보낸 운영진, 없는 초대 코드나 대표자 인수 요청. 그 단체 소속이 아닌 사람이 `removeMember`를 부르면 있어도 같음 |
+| `MEMBER_404` | 404 | `MEMBER_NOT_FOUND` | 운영진 없음, 이미 내보낸 운영진, 없는 초대 코드, 없는 초대 id, 대표자 인수 요청. 그 단체 소속이 아닌 사람이 `removeMember`를 부르면 있어도 같음 |
 | `MEMBER_409` | 409 | `MEMBER_CONFLICT` | 지금 운영진 상태로는 처리할 수 없음 (`MemberReason`으로 구분) |
 | `MEMBER_410` | 410 | `INVITATION_EXPIRED` | 만료된 개인 초대나 공용 링크 |
 
