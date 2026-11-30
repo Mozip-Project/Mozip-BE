@@ -115,8 +115,8 @@ class OrganizationReviewRequestListenerTest {
 			.get()
 			.extracting(Organization::getReviewStatus)
 			.isEqualTo(ReviewStatus.PENDING);
-		assertThat(memberRepository.existsByOrganizationIdAndUserIdAndRole(organization.getId(), user.getId(),
-			MemberRole.REPRESENTATIVE)).isTrue();
+		assertThat(memberRepository.existsByOrganizationIdAndUserIdAndRoleAndLeftAtIsNull(organization.getId(),
+			user.getId(), MemberRole.REPRESENTATIVE)).isTrue();
 	}
 
 	@Test

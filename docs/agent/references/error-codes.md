@@ -57,6 +57,20 @@
 |---|---|---|---|
 | `DISCORD_401` | 401 | `INVALID_SIGNATURE` | `POST /api/discord/interactions`의 Ed25519 서명 헤더가 없거나 body와 맞지 않음. 공개 키 설정이 비어 있을 때도 같음 |
 
+## 운영진 (`MemberErrorCode`, PR #58, #60, #61)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `MEMBER_404` | 404 | `MEMBER_NOT_FOUND` | 운영진 없음, 이미 내보낸 운영진, 없는 초대 코드나 대표자 인수 요청. 그 단체 소속이 아닌 사람이 `removeMember`를 부르면 있어도 같음 |
+| `MEMBER_409` | 409 | `MEMBER_CONFLICT` | 지금 운영진 상태로는 처리할 수 없음 (`MemberReason`으로 구분) |
+| `MEMBER_410` | 410 | `INVITATION_EXPIRED` | 만료된 개인 초대나 공용 링크 |
+
+## 팀 (`TeamErrorCode`, PR #60)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `TEAM_409` | 409 | `TEAM_IN_USE` | 공고 포지션이 쓰는 팀을 삭제하려 함 |
+
 ## 알림 (`NotificationErrorCode`, #48)
 
 | 코드 | HTTP | 상수 | 언제 |
@@ -67,9 +81,16 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `POSTING_404` | 404 | `NOT_FOUND` | 공고 없음. DRAFT인데 그 단체 운영진이 아니면 있어도 이 코드로 숨김 |
+| `POSTING_404` | 404 | `NOT_FOUND` | 공고 없음. DRAFT인데 그 단체 운영진이 아니면 있어도 이 코드로 숨김. 스크랩·신고 대상 조회에도 똑같이 적용 (#74) |
 | `POSTING_409` | 409 | `CONFLICT` | `reason`으로 구분 (`PostingConflictReason`) |
 | `POSTING_400` | 400 | `INVALID_INPUT` | `publishPosting`에서 필수 단계 누락. `fieldErrors`에 어느 단계인지 담김 |
+
+## 공고 신고 (`ReportErrorCode`, #74)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `REPORT_409` | 409 | `CONFLICT` | 같은 회원이 같은 공고를 두 번 신고. 상황이 하나뿐이라 reason 없음 |
+| `COMMON_400` | 400 | `INVALID_INPUT` | `reportPosting`의 `detail`이 300자 초과 (#74) |
 
 ## 지원서 (`ApplicationErrorCode`, #69)
 
@@ -89,6 +110,8 @@
 |---|---|---|
 | `OrganizationInputReason` | `COMMON_400` | `COUNCIL_LEVEL_REQUIRED`, `COUNCIL_LEVEL_NOT_ALLOWED`, `SCHOOL_REQUIRED`, `SCHOOL_NOT_ALLOWED`, `SCHOOL_NOT_FOUND` (#37), `FIELDS_REQUIRED`, `FIELDS_NOT_ALLOWED`, `LINK_URL_INVALID` (#38) |
 | `OrganizationConflictReason` | `ORG_409` | `ALREADY_REVIEWED`(심사 대기가 아닌 단체를 승인 또는 미승인하려 함, #70) |
+| `MemberReason` | `MEMBER_409` | `REPRESENTATIVE` (#58), `ALREADY_MEMBER`, `ALREADY_INVITED`, `ALREADY_HANDLED` (#60), `TRANSFER_IN_PROGRESS` (#61) |
+| `MemberInputReason` | `COMMON_400` | `CONTACT_INVALID`, `NO_TEAM_ORGANIZATION`, `TEAM_NOT_FOUND`, `TEAM_NAME_INVALID`, `TEAM_DUPLICATED` (#60), `TRANSFER_TO_SELF` (#61) |
 | `PostingConflictReason` | `POSTING_409` | `NOT_DRAFT`(DRAFT 아닌 공고 수정 또는 삭제), `ALREADY_PUBLISHED`(이미 게시된 공고 재게시), `INVALID_STATUS_TRANSITION`(정해진 다음 단계가 아님, #66), `DOC_RESULT_NOT_CONFIRMED`(서류 결과 미확정, #66), `FINAL_RESULT_NOT_CONFIRMED`(최종 결과 미확정, #66), `NOT_RECRUITING`(모집 기간이 아님, #69) |
 | `ApplicationConflictReason` | `APPLICATION_409` | `ALREADY_SUBMITTED`(이미 제출된 지원서를 다시 저장·제출하려 함, #69), `CONCURRENT_SAVE`(동시 요청으로 지원서가 막 생성됨, 다시 요청하면 됨, #69) |
 | `ApplicationForbiddenReason` | `APPLICATION_403` | `SCHOOL_NOT_VERIFIED`(학교 인증을 하지 않은 회원, #69) |
