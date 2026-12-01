@@ -107,7 +107,8 @@ public class SeedRunner implements ApplicationRunner {
 			User applicant = findOrCreateApplicant(i, school);
 			Position position = positions.get(i % positions.size());
 			Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-				new ApplicationInput(position.getId(), answers(questions, position, applicant), null));
+				new ApplicationInput(position.getId(), answers(questions, position, applicant), null, null, null,
+					null));
 			applicationService.submit(applicant.getId(), application.getId());
 		}
 		log.warn("개발용 공고 준비: postingId={}, applications={}", posting.getId(), SeedFixtures.APPLICANT_NAMES.size());

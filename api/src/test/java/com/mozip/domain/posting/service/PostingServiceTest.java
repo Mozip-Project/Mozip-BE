@@ -153,6 +153,23 @@ class PostingServiceTest {
 	}
 
 	@Test
+	@DisplayName("profilePhotoRequired는 기본값 false이고, 보내면 저장되며 보내지 않은 단계는 값을 유지한다")
+	void savesAndKeepsProfilePhotoRequired() {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("제목"));
+		assertThat(posting.isProfilePhotoRequired()).isFalse();
+
+		Posting updated = postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withProfilePhotoRequired(true));
+		assertThat(updated.isProfilePhotoRequired()).isTrue();
+
+		// 1단계를 안 건드리는 저장(positions)은 profilePhotoRequired를 그대로 유지해야 함
+		Posting afterPositions = postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		assertThat(afterPositions.isProfilePhotoRequired()).isTrue();
+	}
+
+	@Test
 	@DisplayName("선택 항목에 null을 명시해서 보내면 지워지고, 필드를 안 보내면(생략) 기존 값이 유지된다")
 	void explicitNullClearsOptionalFieldButOmittingKeepsIt() {
 		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
@@ -908,7 +925,7 @@ class PostingServiceTest {
 	// 9 activityStartedOn, 10 activityEndedOn, 11 recruitStartAt, 12 recruitEndAt, 13 images,
 	// 14 noPosition, 15 positions, 16 hasInterview, 17 interviewMinutes, 18 breakMinutes,
 	// 19 assignRule, 20 maxApplicantsPerInterview, 21 maxParallelInterviews, 22 interviewTimeRanges,
-	// 23 docScorePerQuestion, 24 questions
+	// 23 docScorePerQuestion, 24 questions, 25 profilePhotoRequired
 	private PostingDraftInput basicInput(String title) {
 		return basicInput(title, LocalDateTime.now().plusDays(7));
 	}
@@ -919,7 +936,7 @@ class PostingServiceTest {
 			null, null, LocalDateTime.now(), recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput basicInput(String title, LocalDate activityStartedOn, LocalDate activityEndedOn,
@@ -930,7 +947,7 @@ class PostingServiceTest {
 			recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -938,7 +955,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withEligibilityNote(ArgumentValue<String> eligibilityNote) {
@@ -946,7 +963,15 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
+	}
+
+	private PostingDraftInput withProfilePhotoRequired(boolean profilePhotoRequired) {
+		return new PostingDraftInput(null, null, null, null, null, null, null, null,
+			null, null, null, null, null,
+			null, null,
+			null, null, null, null, null, null, null,
+			null, null, profilePhotoRequired);
 	}
 
 	private PostingDraftInput withNoPosition(boolean noPosition) {
@@ -954,7 +979,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			noPosition, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -962,7 +987,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null);
 	}
 
 	private PostingDraftInput withImages(List<PostingImageInput> images) {
@@ -970,7 +995,7 @@ class PostingServiceTest {
 			null, null, null, null, images,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withInterview(Boolean hasInterview,
@@ -981,7 +1006,7 @@ class PostingServiceTest {
 			null, null,
 			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
 			maxParallelInterviews, interviewTimeRanges,
-			null, null);
+			null, null, null);
 	}
 
 	@Test

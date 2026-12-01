@@ -568,7 +568,7 @@ class MessageServiceTest {
 		entityManager.clear();
 
 		Application application = applicationService.saveDraft(applicant.getId(), postingId,
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null));
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
 		applicationService.submit(applicant.getId(), application.getId());
 		entityManager.flush();
 		jdbcTemplate.update("update applications set doc_result = ? where id = ?", docResult, application.getId());
@@ -586,7 +586,7 @@ class MessageServiceTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -594,7 +594,7 @@ class MessageServiceTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -602,7 +602,7 @@ class MessageServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null);
 	}
 
 }

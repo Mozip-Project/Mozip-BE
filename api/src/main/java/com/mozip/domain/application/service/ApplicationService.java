@@ -90,7 +90,8 @@ public class ApplicationService {
 		// 면접 없는 공고는 availableTimes를 받아도 저장하지 않음
 		List<LocalDateTime> availableTimes = posting.isHasInterview() && input.availableTimes() != null
 			? input.availableTimes() : List.of();
-		application.updateDraft(position, availableTimes);
+		String profileImageKey = resolveProfileImageKey(input.profileImageFileKey());
+		application.updateDraft(position, availableTimes, input.department(), input.grade(), profileImageKey);
 		replaceAnswers(application, posting, position, input.answers());
 
 		// 열려 있는 블록인지는 B의 InterviewAvailabilityService가 확인하고 저장함
@@ -141,7 +142,7 @@ public class ApplicationService {
 
 		validateAnswers(application, posting);
 
-		application.submit(buildProfileSnapshot(user), LocalDateTime.now(clock));
+		application.submit(buildProfileSnapshot(user, application), LocalDateTime.now(clock));
 		return application;
 	}
 
@@ -265,6 +266,17 @@ public class ApplicationService {
 		return fileKey.startsWith(FilePurpose.APPLICATION_ATTACHMENT.keyPrefix() + "/");
 	}
 
+	// null(프로필 사진 없음)은 그대로 허용. 값이 있으면 PROFILE_IMAGE 용도로 발급받은 fileKey인지 확인
+	private String resolveProfileImageKey(String fileKey) {
+		if (fileKey == null) {
+			return null;
+		}
+		if (!fileKey.startsWith(FilePurpose.PROFILE_IMAGE.keyPrefix() + "/")) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("profileImageFileKey", fileKey);
+		}
+		return fileKey;
+	}
+
 	// 크기는 클라이언트가 신고한 값을 받지 않고 S3에 직접 물어봄. 업로드가 안 됐으면(NoSuchKey) 잘못된 첨부로 거절
 	private Integer headObjectSizeOrThrow(String fileKey) {
 		try {
@@ -307,6 +319,9 @@ public class ApplicationService {
 		// 면접 공고인데 saveApplicationDraft에서 availableTimes를 한 번도 안 골랐으면 제출 시점에 막음
 		if (posting.isHasInterview() && application.getAvailableTimes().isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("availableTimes", "면접 가능 시간을 선택해주세요."));
+		}
+		if (posting.isProfilePhotoRequired() && application.getProfileImageKey() == null) {
+			fieldErrors.add(new FieldErrorResponse("profileImage", "프로필 사진을 등록해주세요."));
 		}
 		if (!fieldErrors.isEmpty()) {
 			throw new BusinessException(ApplicationErrorCode.INVALID_INPUT).withFieldErrors(fieldErrors);
@@ -421,12 +436,14 @@ public class ApplicationService {
 		}
 	}
 
-	private String buildProfileSnapshot(User user) {
+	private String buildProfileSnapshot(User user, Application application) {
 		Map<String, Object> snapshot = new LinkedHashMap<>();
 		snapshot.put("name", user.getName());
 		snapshot.put("phone", user.getPhone());
-		// TODO(A 회원 프로필): 학과·학년·활동 경험은 User에 아직 필드가 없어서 뺌. 프로필 기능 추가되면 채움
 		snapshot.put("school", user.getSchool() == null ? null : user.getSchool().getName());
+		snapshot.put("department", application.getDepartment());
+		snapshot.put("grade", application.getGrade() == null ? null : application.getGrade().name());
+		snapshot.put("profileImageKey", application.getProfileImageKey());
 		return objectMapper.writeValueAsString(snapshot);
 	}
 

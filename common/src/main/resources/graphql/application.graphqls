@@ -33,6 +33,12 @@ type Application {
     position: Position
     user: User!
     status: ApplicationStatus!
+    department: String
+    grade: Grade
+    "조회마다 새로 발급되는 GET presigned URL"
+    profileImageUrl: String
+    "이어 쓰기 저장 때 AttachmentInput.url처럼 그대로 다시 보냄"
+    profileImageFileKey: String
     "제출 시점 프로필"
     profileSnapshot: JSON
     "면접 가능 시간 블록의 시작 시각 목록"
@@ -60,6 +66,8 @@ type Attachment {
     type: AttachmentType!
     "FILE은 조회마다 새로 발급되는 GET presigned URL(오래 저장하지 말고 다시 조회해서 사용), LINK는 지원자가 입력한 링크 그대로"
     url: String!
+    "FILE만 값이 있고 LINK는 null. 이어 쓰기 저장 때는 이 값을 그대로 AttachmentInput.url에 다시 보내면 됨"
+    fileKey: String
     fileName: String
     "바이트 크기. FILE만 값이 있고 LINK는 null. 입력으로 받지 않고 저장 시 서버가 S3에 직접 확인한 값"
     size: Int
@@ -86,6 +94,11 @@ input ApplicationInput {
     answers: [AnswerInput!]
     "면접 가능 시간 블록의 시작 시각 목록. 면접 없는 공고면 무시"
     availableTimes: [DateTime!]
+    "최대 100자. positionId/answers/availableTimes처럼 통째로 덮어씀"
+    department: String
+    grade: Grade
+    "파일 업로드 URL 발급(purpose=PROFILE_IMAGE)으로 받은 fileKey. 통째로 덮어씀"
+    profileImageFileKey: String
 }
 
 extend type Query {
@@ -103,7 +116,8 @@ extend type Mutation {
     saveApplicationDraft(postingId: ID!, input: ApplicationInput!): Application!
     """
     지원서 제출. 이후 수정·철회 불가.
-    필수 문항 누락·글자 수·선택지·첨부 개수 위반이거나 면접 공고인데 availableTimes를 안 골랐으면 APPLICATION_400(fieldErrors),
+    필수 문항 누락·글자 수·선택지·첨부 개수 위반이거나 면접 공고인데 availableTimes를 안 골랐거나 profilePhotoRequired인데
+    프로필 사진이 없으면 APPLICATION_400(fieldErrors),
     지원 자격(학교 인증) 미충족이면 APPLICATION_403(reason: SCHOOL_NOT_VERIFIED),
     모집 마감이면 POSTING_409(reason: NOT_RECRUITING), 이미 제출했으면 APPLICATION_409(reason: ALREADY_SUBMITTED)
     """

@@ -16,6 +16,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.school.entity.School;
+import com.mozip.domain.school.entity.SchoolVerification;
+import com.mozip.domain.school.repository.SchoolRepository;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.user.entity.Authority;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
@@ -34,6 +38,12 @@ class UserGraphqlControllerTest {
 
 	@Autowired
 	private UserRepository userRepository;
+
+	@Autowired
+	private SchoolRepository schoolRepository;
+
+	@Autowired
+	private SchoolVerificationRepository schoolVerificationRepository;
 
 	@Autowired
 	private JwtProvider jwtProvider;
@@ -59,7 +69,7 @@ class UserGraphqlControllerTest {
 
 		asUser(user).document("""
 			mutation {
-				updateProfile(input: { name: "새이름", department: "컴퓨터공학과", grade: 3, contactEmail: "new@test.com" }) {
+				updateProfile(input: { name: "새이름", department: "컴퓨터공학과", grade: THIRD, contactEmail: "new@test.com" }) {
 					name
 					department
 					grade
@@ -70,8 +80,27 @@ class UserGraphqlControllerTest {
 			.execute()
 			.path("updateProfile.name").entity(String.class).isEqualTo("새이름")
 			.path("updateProfile.department").entity(String.class).isEqualTo("컴퓨터공학과")
-			.path("updateProfile.grade").entity(Integer.class).isEqualTo(3)
+			.path("updateProfile.grade").entity(String.class).isEqualTo("THIRD")
 			.path("updateProfile.contactEmail").entity(String.class).isEqualTo("new@test.com");
+	}
+
+	@Test
+	@DisplayName("me의 schoolEmail은 학교 메일 인증(SCHOOL_EMAIL, APPROVED) 이력이 있으면 그 메일이고, 없으면 null이다")
+	void meSchoolEmailReflectsEmailVerificationHistory() {
+		User verifiedUser = createUser();
+		School school = schoolRepository.save(
+			School.create("이메일 인증 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
+		schoolVerificationRepository.save(SchoolVerification.createApprovedEmail(verifiedUser, school,
+			"student@skku.edu"));
+
+		asUser(verifiedUser).document("query { me { schoolEmail } }")
+			.execute()
+			.path("me.schoolEmail").entity(String.class).isEqualTo("student@skku.edu");
+
+		User unverifiedUser = createUser();
+		asUser(unverifiedUser).document("query { me { schoolEmail } }")
+			.execute()
+			.path("me.schoolEmail").valueIsNull();
 	}
 
 	@Test

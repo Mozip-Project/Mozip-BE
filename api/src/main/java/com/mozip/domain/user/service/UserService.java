@@ -20,14 +20,19 @@ import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.posting.repository.ScrapRepository;
+import com.mozip.domain.school.entity.SchoolVerification;
+import com.mozip.domain.school.entity.SchoolVerificationMethod;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.dto.Me;
 import com.mozip.domain.user.dto.NotificationSettings;
 import com.mozip.domain.user.dto.UpdateProfileInput;
+import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.exception.UserErrorCode;
 import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 
@@ -48,6 +53,7 @@ public class UserService {
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final PhoneVerificationCodeRepository phoneVerificationCodeRepository;
 	private final SmsTaskPublisher smsTaskPublisher;
+	private final SchoolVerificationRepository schoolVerificationRepository;
 
 	public Me me(Long userId) {
 		return toMe(findUser(userId));
@@ -60,7 +66,7 @@ public class UserService {
 		String name = input.name() == null ? user.getName() : input.name();
 		String profileImageUrl = resolveProfileImageUrl(input.profileImageUrl(), user.getProfileImageUrl());
 		String department = resolveOptional(input.department(), user.getDepartment());
-		Integer grade = input.grade() == null ? user.getGrade() : input.grade();
+		Grade grade = input.grade() == null ? user.getGrade() : input.grade();
 		String contactEmail = resolveOptional(input.contactEmail(), user.getContactEmail());
 		user.updateProfile(name, profileImageUrl, department, grade, contactEmail);
 		return toMe(user);
@@ -185,6 +191,15 @@ public class UserService {
 		return inputValue.isBlank() ? null : inputValue;
 	}
 
+	// 학교 메일 인증(SCHOOL_EMAIL, APPROVED)으로 인증한 가장 최근 메일. 미인증이거나 다른 방식으로 인증했으면 null
+	private String resolveSchoolEmail(User user) {
+		return schoolVerificationRepository
+			.findTopByUserAndMethodAndStatusOrderByCreatedAtDesc(user, SchoolVerificationMethod.SCHOOL_EMAIL,
+				ReviewStatus.APPROVED)
+			.map(SchoolVerification::getEmail)
+			.orElse(null);
+	}
+
 	private Me toMe(User user) {
 		List<Organization> organizations = memberRepository.findByUserId(user.getId()).stream()
 			.map(Member::getOrganization)
@@ -198,6 +213,7 @@ public class UserService {
 			user.getStatus(),
 			user.getLastRole(),
 			user.getSchool(),
+			resolveSchoolEmail(user),
 			user.getProfileImageUrl(),
 			user.getDepartment(),
 			user.getGrade(),

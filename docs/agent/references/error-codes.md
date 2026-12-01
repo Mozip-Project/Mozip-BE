@@ -103,7 +103,7 @@
 | `APPLICATION_403` | 403 | `FORBIDDEN` | `reason`으로 구분 (`ApplicationForbiddenReason`) |
 | `APPLICATION_404` | 404 | `NOT_FOUND` | 지원서 없음 |
 | `APPLICATION_409` | 409 | `CONFLICT` | `reason`으로 구분 (`ApplicationConflictReason`) |
-| `APPLICATION_400` | 400 | `INVALID_INPUT` | `submitApplication`에서 필수 문항 누락·글자 수·선택지·첨부 개수 위반. `fieldErrors`에 questionId별 메시지가 담김 |
+| `APPLICATION_400` | 400 | `INVALID_INPUT` | `submitApplication`에서 필수 문항 누락·글자 수·선택지·첨부 개수 위반이거나 면접 공고인데 `availableTimes`를 안 고름(필드 `availableTimes`) 또는 공고가 `profilePhotoRequired`인데 프로필 사진이 없음(필드 `profileImage`). `fieldErrors`에 questionId별 또는 위 필드명으로 메시지가 담김 (#159) |
 
 ## 학교 인증 (`SchoolErrorCode`, #76)
 

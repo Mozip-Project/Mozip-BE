@@ -8,6 +8,7 @@ import org.hibernate.type.SqlTypes;
 
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
+import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.User;
 import com.mozip.global.common.BaseEntity;
 
@@ -75,6 +76,18 @@ public class Application extends BaseEntity {
 	@Column(columnDefinition = "timestamp[]")
 	private List<LocalDateTime> availableTimes;
 
+	// 아래 세 필드는 지원서 작성 화면에서 직접 입력/저장함 (User의 값을 자동으로 채우지 않음, 프론트가 Me로 초기화)
+	@Column(length = 100)
+	private String department;
+
+	@Enumerated(EnumType.STRING)
+	@Column(length = 30)
+	private Grade grade;
+
+	// S3 fileKey. PROFILE_IMAGE presigned URL로 올린 파일. 조회 시 GraphQL 리졸버가 presigned GET URL로 변환
+	@Column(length = 500)
+	private String profileImageKey;
+
 	// 회원 탈퇴로 취소됨, null = 취소 안 됨. 제출된 지원서는 평가 기록(profileSnapshot 등)을 지우지 않고 이 값만 채움
 	private LocalDateTime withdrawnAt;
 
@@ -92,10 +105,14 @@ public class Application extends BaseEntity {
 		return new Application(posting, position, user);
 	}
 
-	// DRAFT 재저장. 포지션과 면접 가능 시간을 통째로 덮어씀 (답변 목록 자체는 리포지토리에서 교체)
-	public void updateDraft(Position position, List<LocalDateTime> availableTimes) {
+	// DRAFT 재저장. 포지션, 면접 가능 시간, 학과/학년/프로필 사진을 통째로 덮어씀 (답변 목록 자체는 리포지토리에서 교체)
+	public void updateDraft(Position position, List<LocalDateTime> availableTimes, String department, Grade grade,
+		String profileImageKey) {
 		this.position = position;
 		this.availableTimes = availableTimes == null ? List.of() : availableTimes;
+		this.department = department;
+		this.grade = grade;
+		this.profileImageKey = profileImageKey;
 	}
 
 	// 면접 가능 시간만 통째로 교체. 제출 뒤 재선택에서도 써서 상태를 가리지 않음

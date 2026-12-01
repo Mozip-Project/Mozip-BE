@@ -19,6 +19,17 @@ enum Role {
     OPERATOR
 }
 
+enum Grade {
+    FIRST
+    SECOND
+    THIRD
+    FOURTH
+    "5학년 이상"
+    FIFTH_OR_ABOVE
+    "졸업 유예"
+    GRADUATION_DEFERRED
+}
+
 "학교 인증 메일을 worker가 실제로 보냈는지. requestSchoolEmailVerification의 true는 접수됐다는 뜻일 뿐이라 이 값으로 발송 결과를 확인함"
 enum SchoolEmailVerificationStatus {
     PENDING
@@ -60,7 +71,7 @@ type User {
     school: School
     profileImageUrl: String
     department: String
-    grade: Int
+    grade: Grade
     contactEmail: String
     marketingAgreed: Boolean!
     termsAgreedAt: DateTime!
@@ -119,9 +130,11 @@ type Me {
     lastRole: Role!
     "학교 인증 승인 시 채움, null = 미인증 (공고 열람만 가능)"
     school: School
+    "학교 메일 인증으로 인증한 메일. 학교 미인증이거나 메일 외 방식으로 인증했으면 null"
+    schoolEmail: String
     profileImageUrl: String
     department: String
-    grade: Int
+    grade: Grade
     contactEmail: String
     marketingAgreed: Boolean!
     termsAgreedAt: DateTime!
@@ -142,7 +155,7 @@ input UpdateProfileInput {
     "파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=PROFILE_IMAGE)으로 받은 fileKey"
     profileImageUrl: String
     department: String
-    grade: Int
+    grade: Grade
     contactEmail: String
 }
 
