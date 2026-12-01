@@ -1,12 +1,14 @@
 package com.mozip.domain.application.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,12 +19,16 @@ import org.springframework.context.annotation.Import;
 import org.springframework.graphql.data.ArgumentValue;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.mozip.TestcontainersConfiguration;
 import com.mozip.domain.application.dto.AnswerInput;
 import com.mozip.domain.application.dto.ApplicationInput;
+import com.mozip.domain.application.dto.AttachmentInput;
 import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.entity.AttachmentType;
 import com.mozip.domain.application.service.ApplicationService;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -41,6 +47,7 @@ import com.mozip.domain.posting.service.PostingService;
 import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.repository.SchoolRepository;
 import com.mozip.domain.user.entity.Authority;
+import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.security.cookie.AuthCookieManager;
@@ -83,6 +90,9 @@ class ApplicationGraphqlControllerTest {
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
+	@MockitoBean
+	private FileService fileService;
+
 	@Test
 	@DisplayName("로그인 없이 saveApplicationDraft를 부르면 COMMON_401이다")
 	void saveApplicationDraftRequiresLogin() {
@@ -119,7 +129,7 @@ class ApplicationGraphqlControllerTest {
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null));
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
 		applicationService.submit(applicant.getId(), application.getId());
 		jdbcTemplate.update("update applications set doc_result = 'PASS' where id = ?", application.getId());
 		postingService.advanceStatus(operator.getId(), posting.getId(), PostingStatus.DOC_REVIEW);
@@ -178,13 +188,138 @@ class ApplicationGraphqlControllerTest {
 			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400"));
 	}
 
+	@Test
+	@DisplayName("Attachment.fileKey는 FILE이면 저장된 fileKey, LINK면 null이다")
+	void attachmentFileKeyReflectsType() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		Organization organization = organizationRepository.save(
+			Organization.create("첨부 fileKey 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("첨부 fileKey 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "첨부", null, false, null,
+				new QuestionOptionsInput(null, null, null, 5), 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		String fileKey = "application-attachment/2026/02/uuid.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(1024L);
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/" + fileKey);
+		List<AttachmentInput> attachments = List.of(
+			new AttachmentInput(AttachmentType.FILE, fileKey, "결과.pdf"),
+			new AttachmentInput(AttachmentType.LINK, "https://a.com", null));
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, null, attachments)), null, null, null, null));
+
+		asUser(applicant).document("""
+			query($id: ID!) {
+				application(id: $id) { answers { attachments { type fileKey } } }
+			}
+			""")
+			.variable("id", application.getId())
+			.execute()
+			.path("application.answers[0].attachments[0].type").entity(String.class).isEqualTo("FILE")
+			.path("application.answers[0].attachments[0].fileKey").entity(String.class).isEqualTo(fileKey)
+			.path("application.answers[0].attachments[1].type").entity(String.class).isEqualTo("LINK")
+			.path("application.answers[0].attachments[1].fileKey").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("지원서의 department, grade, profileImageUrl, profileImageFileKey가 저장한 그대로 조회된다")
+	void applicationExposesDepartmentGradeAndProfileImageFields() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		Organization organization = organizationRepository.save(
+			Organization.create("프로필 필드 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("프로필 필드 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		String fileKey = "profile-image/2026/02/uuid.png";
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/" + fileKey);
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null,
+				"컴퓨터공학과", Grade.SECOND, fileKey));
+
+		asUser(applicant).document("""
+			query($id: ID!) {
+				application(id: $id) { department grade profileImageUrl profileImageFileKey }
+			}
+			""")
+			.variable("id", application.getId())
+			.execute()
+			.path("application.department").entity(String.class).isEqualTo("컴퓨터공학과")
+			.path("application.grade").entity(String.class).isEqualTo("SECOND")
+			.path("application.profileImageUrl").entity(String.class).isEqualTo("https://presigned.example/" + fileKey)
+			.path("application.profileImageFileKey").entity(String.class).isEqualTo(fileKey);
+	}
+
+	@Test
+	@DisplayName("공고가 profilePhotoRequired인데 프로필 사진 없이 제출하면 APPLICATION_400(fieldErrors profileImage)이다")
+	void submitApplicationRejectsMissingRequiredProfilePhoto() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		School school = schoolRepository.save(
+			School.create("필수 사진 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
+		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
+		Organization organization = organizationRepository.save(
+			Organization.create("필수 사진 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("필수 사진 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withProfilePhotoRequired(true));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+
+		asUser(applicant).document("""
+			mutation($id: ID!) { submitApplication(id: $id) { id } }
+			""")
+			.variable("id", application.getId())
+			.execute()
+			.errors()
+			.satisfy(errors -> {
+				assertThat(errors.getFirst().getExtensions()).containsEntry("code", "APPLICATION_400");
+				assertThat(errors.getFirst().getExtensions().get("fieldErrors"))
+					.asInstanceOf(InstanceOfAssertFactories.LIST)
+					.anySatisfy(fe -> assertThat(fe).hasFieldOrPropertyWithValue("field", "profileImage"));
+			});
+	}
+
 	private PostingDraftInput basicInput(String title) {
 		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"),
 			ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
+	}
+
+	private PostingDraftInput withProfilePhotoRequired(boolean profilePhotoRequired) {
+		return new PostingDraftInput(null, null, null, null, null, null, null, null,
+			null, null, null, null, null,
+			null, null,
+			null, null, null, null, null, null, null,
+			null, null, profilePhotoRequired);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -192,7 +327,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -200,7 +335,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null);
 	}
 
 	private User saveUser(String name) {
