@@ -56,4 +56,11 @@ public class Position extends BaseEntity {
 		return new Position(posting, team, name, headcount, sortOrder);
 	}
 
+	// updatePosting에서 sortOrder로 짝지은 포지션을 삭제·재생성 없이 그 자리에서 바꿈 (Application.position_id FK 보존)
+	public void update(Team team, String name, Integer headcount) {
+		this.team = team;
+		this.name = name;
+		this.headcount = headcount;
+	}
+
 }

@@ -212,6 +212,10 @@ public class Posting extends BaseEntity {
 		return status == PostingStatus.DRAFT;
 	}
 
+	public boolean isEnded() {
+		return status == PostingStatus.ENDED;
+	}
+
 	public boolean isDocResultConfirmed() {
 		return docResultConfirmedAt != null;
 	}

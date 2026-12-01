@@ -55,6 +55,11 @@
 | `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `final_result_confirmed_at`은 B가 `isFinalResultConfirmed`와 `PostingRepository.confirmFinalResult`(조건부 UPDATE)를 추가함 (#109). `interview_score_per_question`은 B가 `changeInterviewScorePerQuestion`을 추가해 면접 질문 저장에서 바꿈 (#108). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
 | `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
 
+- `updatePosting`(게시 후 수정, #156)은 `savePostingDraft`와 달리 Position/Question/InterviewTimeRange를 sortOrder(시간대는
+  positionId+date)로 짝지어 살아남은 행은 id를 보존한 채 값만 바꿈(새 `update()` 메서드). `savePostingDraft`는 여전히 매번
+  전체 삭제 후 재생성이라 id가 바뀜. B가 면접 질문·평가·타임테이블에서 Position/InterviewTimeRange id를 들고 있다면,
+  "게시 후 수정"은 그 id가 안 바뀌고 "DRAFT로 되돌려서 수정"은 여전히 바뀐다는 차이가 있음
+
 ## 아직 결정 안 된 것
 
 - `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직

@@ -74,4 +74,12 @@ public class InterviewTimeRange extends BaseEntity {
 		return new InterviewTimeRange(posting, position, date, startTime, endTime, closedSlots);
 	}
 
+	// updatePosting에서 (positionId, date)로 짝지은 시간대를 삭제·재생성 없이 그 자리에서 바꿈. date는 짝짓는 기준이라 안 바꿈
+	public void update(Position position, LocalTime startTime, LocalTime endTime, List<LocalTime> closedSlots) {
+		this.position = position;
+		this.startTime = startTime;
+		this.endTime = endTime;
+		this.closedSlots = closedSlots;
+	}
+
 }

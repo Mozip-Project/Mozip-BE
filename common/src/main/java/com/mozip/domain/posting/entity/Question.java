@@ -112,4 +112,19 @@ public class Question extends BaseEntity {
 		return QuestionOptions.from(this);
 	}
 
+	// updatePosting에서 sortOrder로 짝지은 문항을 삭제·재생성 없이 그 자리에서 바꿈. type은 바꿀 수 없어서 안 받음
+	// (바뀌면 updatePosting이 이 메서드 대신 지우고 새로 만듦)
+	public void update(Position position, String title, String description, boolean required, Integer maxLength,
+		List<String> choices, List<String> columns, Integer maxRows, Integer maxFiles) {
+		this.position = position;
+		this.title = title;
+		this.description = description;
+		this.required = required;
+		this.maxLength = maxLength;
+		this.choices = choices;
+		this.columns = columns;
+		this.maxRows = maxRows;
+		this.maxFiles = maxFiles;
+	}
+
 }

@@ -85,6 +85,12 @@ public class PostingGraphqlController {
 	}
 
 	@MutationMapping
+	public Posting updatePosting(@Argument Long id, @Argument @Valid PostingDraftInput input,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return postingService.updatePosting(authUser.userId(), id, input);
+	}
+
+	@MutationMapping
 	public Posting advancePostingStatus(@Argument Long id, @Argument PostingStatus to,
 		@AuthenticationPrincipal AuthUser authUser) {
 		return postingService.advanceStatus(authUser.userId(), id, to);
