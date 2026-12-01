@@ -20,3 +20,12 @@ aws:
     region: ${AWS_REGION:ap-northeast-2}
     sender-address: ${MAIL_SENDER_ADDRESS:noreply@mo-zip.com}
     sender-name: ${MAIL_SENDER_NAME:모집}
+
+sms:
+  # solapi면 SolapiSmsSender, 그 외(기본값)는 LoggingSmsSender. dev/prod만 solapi로 켬
+  provider: ${SMS_PROVIDER:logging}
+
+solapi:
+  api-key: ${SOLAPI_API_KEY:}
+  api-secret: ${SOLAPI_API_SECRET:}
+  sender-number: ${SOLAPI_SENDER_NUMBER:}

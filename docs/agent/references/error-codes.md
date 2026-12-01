@@ -34,8 +34,10 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `USER_001` | 409 | `DUPLICATE_PHONE` | 이미 가입된 휴대폰 번호 |
+| `USER_001` | 409 | `DUPLICATE_PHONE` | 이미 가입된 휴대폰 번호 (`requestPhoneVerification`에서도 사용, #143) |
 | `USER_404` | 404 | `NOT_FOUND` | 회원 없음 (알림 설정 변경 시 사용, #48) |
+| `USER_403` | 403 | `PHONE_NOT_VERIFIED` | `/auth/signup`에서 이 번호를 `verifyPhone`으로 확인한 적 없거나 확인 후 10분이 지남 (#143) |
+| `USER_429` | 429 | `TOO_MANY_REQUESTS` | `requestPhoneVerification`을 60초 안에 다시 요청 (#143) |
 
 ## 파일 (`FileErrorCode`)
 
@@ -116,6 +118,12 @@
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
 | `MAIL_503` | 503 | `SEND_FAILED` | `MailTaskPublisher`가 worker에 발송 작업을 못 올림, 또는 worker의 `SesMailSender`가 SES 호출에 실패(이 경우는 로그로만 남고 호출자에게는 안 전달됨) |
+
+## 문자 (`SmsErrorCode`, #143)
+
+| 코드 | HTTP | 상수 | 언제 |
+|---|---|---|---|
+| `SMS_503` | 503 | `SEND_FAILED` | `SmsTaskPublisher`가 worker에 발송 작업을 못 올림, 또는 worker의 `SolapiSmsSender`가 SOLAPI 호출에 실패(이 경우는 로그로만 남고 호출자에게는 안 전달됨) |
 
 ## 면접 (`InterviewErrorCode`, #106, #107)
 

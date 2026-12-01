@@ -17,10 +17,17 @@ public class RedisEmailVerificationCodeStore implements EmailVerificationCodeSto
 
 	private final StringRedisTemplate redisTemplate;
 	private final String namespace;
+	private final Duration codeTtl;
 
 	public RedisEmailVerificationCodeStore(StringRedisTemplate redisTemplate, String namespace) {
+		this(redisTemplate, namespace, CODE_TTL);
+	}
+
+	// 인증번호 유효 시간만 도메인마다 다르게 둘 수 있는 생성자(예: 휴대폰 인증은 3분, 그 외는 기본 5분)
+	public RedisEmailVerificationCodeStore(StringRedisTemplate redisTemplate, String namespace, Duration codeTtl) {
 		this.redisTemplate = redisTemplate;
 		this.namespace = namespace;
+		this.codeTtl = codeTtl;
 	}
 
 	@Override
@@ -35,7 +42,7 @@ public class RedisEmailVerificationCodeStore implements EmailVerificationCodeSto
 
 	@Override
 	public void saveCode(String email, String code) {
-		redisTemplate.opsForValue().set(key("code", email), code, CODE_TTL);
+		redisTemplate.opsForValue().set(key("code", email), code, codeTtl);
 		redisTemplate.delete(key("attempts", email));
 		redisTemplate.delete(key("confirmed", email));
 	}
@@ -55,7 +62,7 @@ public class RedisEmailVerificationCodeStore implements EmailVerificationCodeSto
 	public void recordWrongAttempt(String email) {
 		String attemptsKey = key("attempts", email);
 		Long attempts = redisTemplate.opsForValue().increment(attemptsKey);
-		redisTemplate.expire(attemptsKey, CODE_TTL);
+		redisTemplate.expire(attemptsKey, codeTtl);
 		if (attempts != null && attempts >= MAX_ATTEMPTS) {
 			deleteCode(email);
 		}
