@@ -115,22 +115,44 @@ class AuthIntegrationTest {
 	void signupDeletesConfirmedFlagAfterCommit() throws Exception {
 		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
 		redisTemplate.opsForValue().set("school:verify:confirmed:" + schoolEmail, "1", Duration.ofMinutes(10));
+		String phone = randomPhone();
+		markPhoneConfirmed(phone);
 
 		mockMvc.perform(post("/auth/signup")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 					{"phone": "%s", "password": "%s", "name": "김모집", "termsAgreed": true, "marketingAgreed": false,
 					"schoolEmail": "%s"}
-					""".formatted(randomPhone(), PASSWORD, schoolEmail)))
+					""".formatted(phone, PASSWORD, schoolEmail)))
 			.andExpect(status().isCreated());
 
 		assertThat(redisTemplate.hasKey("school:verify:confirmed:" + schoolEmail)).isFalse();
+		assertThat(redisTemplate.hasKey("phone:verify:confirmed:" + phone)).isFalse();
 	}
 
 	@Test
 	@DisplayName("verifySchoolEmail로 확인한 적 없는 메일로 가입하면 SCHOOL_400(EMAIL_NOT_VERIFIED)으로 응답한다")
 	void signupWithoutConfirmingEmailFails() throws Exception {
 		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
+		String phone = randomPhone();
+		markPhoneConfirmed(phone);
+
+		mockMvc.perform(post("/auth/signup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+					{"phone": "%s", "password": "%s", "name": "김모집", "termsAgreed": true, "marketingAgreed": false,
+					"schoolEmail": "%s"}
+					""".formatted(phone, PASSWORD, schoolEmail)))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("SCHOOL_400"))
+			.andExpect(jsonPath("$.reason").value("EMAIL_NOT_VERIFIED"));
+	}
+
+	@Test
+	@DisplayName("verifyPhone으로 확인한 적 없는 번호로 가입하면 USER_403으로 응답한다")
+	void signupWithoutConfirmingPhoneFails() throws Exception {
+		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
+		redisTemplate.opsForValue().set("school:verify:confirmed:" + schoolEmail, "1", Duration.ofMinutes(10));
 
 		mockMvc.perform(post("/auth/signup")
 				.contentType(MediaType.APPLICATION_JSON)
@@ -138,9 +160,8 @@ class AuthIntegrationTest {
 					{"phone": "%s", "password": "%s", "name": "김모집", "termsAgreed": true, "marketingAgreed": false,
 					"schoolEmail": "%s"}
 					""".formatted(randomPhone(), PASSWORD, schoolEmail)))
-			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.code").value("SCHOOL_400"))
-			.andExpect(jsonPath("$.reason").value("EMAIL_NOT_VERIFIED"));
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.code").value("USER_403"));
 	}
 
 	@Test
@@ -371,14 +392,20 @@ class AuthIntegrationTest {
 		return signupJson(phone, PASSWORD, termsAgreed);
 	}
 
-	// verifySchoolEmail로 이미 코드 확인을 끝낸 상태를 흉내냄(실제로는 requestSchoolEmailVerification + verifySchoolEmail로 만들어짐)
+	// verifySchoolEmail, verifyPhone으로 이미 코드 확인을 끝낸 상태를 흉내냄
+	// (실제로는 requestSchoolEmailVerification + verifySchoolEmail, requestPhoneVerification + verifyPhone으로 만들어짐)
 	private String signupJson(String phone, String password, boolean termsAgreed) {
 		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
 		redisTemplate.opsForValue().set("school:verify:confirmed:" + schoolEmail, "1", Duration.ofMinutes(10));
+		markPhoneConfirmed(phone);
 		return """
 			{"phone": "%s", "password": "%s", "name": "김모집", "termsAgreed": %s, "marketingAgreed": false,
 			"schoolEmail": "%s"}
 			""".formatted(phone, password, termsAgreed, schoolEmail);
+	}
+
+	private void markPhoneConfirmed(String phone) {
+		redisTemplate.opsForValue().set("phone:verify:confirmed:" + phone, "1", Duration.ofMinutes(10));
 	}
 
 	private static String loginJson(String phone, String password) {

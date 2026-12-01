@@ -98,6 +98,7 @@ class AuthTokenStoreFailureTest {
 			"tokenfail" + ThreadLocalRandom.current().nextInt(1_000_000) + ".ac.kr"));
 		String schoolEmail = "student@" + school.getEmailDomain();
 		redisTemplate.opsForValue().set("school:verify:confirmed:" + schoolEmail, "1", Duration.ofMinutes(10));
+		redisTemplate.opsForValue().set("phone:verify:confirmed:" + phone, "1", Duration.ofMinutes(10));
 		mockMvc.perform(post("/auth/signup")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
