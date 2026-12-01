@@ -18,7 +18,11 @@ public enum FilePurpose {
 		"image/jpeg", ".jpg",
 		"image/webp", ".webp")),
 	APPLICATION_ATTACHMENT("application-attachment", 20 * 1024 * 1024, Map.of(
-		"application/pdf", ".pdf"));
+		"application/pdf", ".pdf")),
+	PROFILE_IMAGE("profile-image", 5 * 1024 * 1024, Map.of(
+		"image/png", ".png",
+		"image/jpeg", ".jpg",
+		"image/webp", ".webp"));
 
 	private final String keyPrefix;
 	private final long maxSizeBytes;

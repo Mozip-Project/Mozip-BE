@@ -145,4 +145,23 @@ public class User extends BaseEntity {
 		return school != null;
 	}
 
+	// 넘긴 값으로 그대로 덮어씀. null이면 그 필드는 바꾸지 않는 처리는 UserService가 현재 값과 합쳐 호출하기 전에 끝냄
+	public void updateProfile(String name, String profileImageUrl, String department, Integer grade,
+		String contactEmail) {
+		this.name = name;
+		this.profileImageUrl = profileImageUrl;
+		this.department = department;
+		this.grade = grade;
+		this.contactEmail = contactEmail;
+	}
+
+	// 비밀번호는 암호화한 값으로 전달
+	public void changePassword(String encodedPassword) {
+		this.password = encodedPassword;
+	}
+
+	public void withdraw() {
+		this.status = UserStatus.WITHDRAWN;
+	}
+
 }

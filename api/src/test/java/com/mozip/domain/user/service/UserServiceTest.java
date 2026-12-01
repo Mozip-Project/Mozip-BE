@@ -3,6 +3,7 @@ package com.mozip.domain.user.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
@@ -14,25 +15,39 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.entity.ApplicationStatus;
+import com.mozip.domain.application.repository.AnswerRepository;
+import com.mozip.domain.application.repository.ApplicationRepository;
 import com.mozip.domain.auth.exception.AuthErrorCode;
+import com.mozip.domain.auth.repository.RefreshTokenRepository;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.posting.entity.Posting;
+import com.mozip.domain.posting.repository.ScrapRepository;
 import com.mozip.domain.user.dto.Me;
+import com.mozip.domain.user.dto.UpdateProfileInput;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.entity.UserStatus;
 import com.mozip.domain.user.exception.UserErrorCode;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
+import com.mozip.global.exception.CommonErrorCode;
 
 class UserServiceTest {
 
 	private final UserRepository userRepository = mock(UserRepository.class);
 	private final MemberRepository memberRepository = mock(MemberRepository.class);
-	private final UserService userService = new UserService(userRepository, memberRepository);
+	private final ApplicationRepository applicationRepository = mock(ApplicationRepository.class);
+	private final AnswerRepository answerRepository = mock(AnswerRepository.class);
+	private final ScrapRepository scrapRepository = mock(ScrapRepository.class);
+	private final RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
+	private final UserService userService = new UserService(userRepository, memberRepository, applicationRepository,
+		answerRepository, scrapRepository, refreshTokenRepository);
 
 	private User user;
 
@@ -42,6 +57,11 @@ class UserServiceTest {
 		ReflectionTestUtils.setField(user, "id", 1L);
 		when(userRepository.findByIdWithAssociations(1L)).thenReturn(Optional.of(user));
 		when(memberRepository.findByUserId(1L)).thenReturn(List.of());
+		when(applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, ApplicationStatus.DRAFT))
+			.thenReturn(List.of());
+		when(applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, ApplicationStatus.SUBMITTED))
+			.thenReturn(List.of());
+		when(memberRepository.findAllByUserIdAndLeftAtIsNull(1L)).thenReturn(List.of());
 	}
 
 	@Test
@@ -81,6 +101,93 @@ class UserServiceTest {
 		assertThat(me.notificationSettings().notifyResult()).isFalse();
 		assertThat(me.notificationSettings().notifyScrap()).isTrue();
 		assertThat(me.notificationSettings().notifyOperator()).isFalse();
+	}
+
+	@Test
+	@DisplayName("넘기지 않은(null) 필드는 바꾸지 않는다")
+	void updateProfileKeepsNullFieldsUnchanged() {
+		user.updateProfile("기존이름", "profile-image/2024/01/old.png", "기존학과", 3, "old@test.com");
+
+		Me me = userService.updateProfile(1L, new UpdateProfileInput(null, null, null, null, null));
+
+		assertThat(me.name()).isEqualTo("기존이름");
+		assertThat(user.getProfileImageUrl()).isEqualTo("profile-image/2024/01/old.png");
+		assertThat(user.getDepartment()).isEqualTo("기존학과");
+		assertThat(user.getGrade()).isEqualTo(3);
+		assertThat(user.getContactEmail()).isEqualTo("old@test.com");
+	}
+
+	@Test
+	@DisplayName("profileImageUrl에 다른 purpose의 fileKey를 보내면 COMMON_400을 던진다")
+	void updateProfileRejectsWrongPurposeFileKey() {
+		assertThatThrownBy(() -> userService.updateProfile(1L,
+			new UpdateProfileInput(null, "org-logo/2024/01/x.png", null, null, null)))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(CommonErrorCode.INVALID_INPUT);
+	}
+
+	@Test
+	@DisplayName("profileImageUrl/department/contactEmail에 빈 문자열을 보내면 값을 지운다")
+	void updateProfileClearsFieldsWithBlankString() {
+		user.updateProfile("이름", "profile-image/2024/01/old.png", "학과", 2, "a@test.com");
+
+		userService.updateProfile(1L, new UpdateProfileInput(null, "", "", null, ""));
+
+		assertThat(user.getProfileImageUrl()).isNull();
+		assertThat(user.getDepartment()).isNull();
+		assertThat(user.getContactEmail()).isNull();
+	}
+
+	@Test
+	@DisplayName("정상 입력은 이름, 프로필 이미지, 지원자 프로필 항목에 그대로 반영된다")
+	void updateProfileAppliesValues() {
+		Me me = userService.updateProfile(1L,
+			new UpdateProfileInput("새이름", "profile-image/2024/01/new.png", "컴퓨터공학과", 4, "new@test.com"));
+
+		assertThat(me.name()).isEqualTo("새이름");
+		assertThat(me.profileImageUrl()).isEqualTo("profile-image/2024/01/new.png");
+		assertThat(me.department()).isEqualTo("컴퓨터공학과");
+		assertThat(me.grade()).isEqualTo(4);
+		assertThat(me.contactEmail()).isEqualTo("new@test.com");
+	}
+
+	@Test
+	@DisplayName("대표자로 있는 단체가 남아 있으면 USER_409를 던진다")
+	void withdrawBlockedWhenRepresentativeOrganizationRemains() {
+		when(memberRepository.existsByUserIdAndRoleAndLeftAtIsNull(1L, MemberRole.REPRESENTATIVE)).thenReturn(true);
+
+		assertThatThrownBy(() -> userService.withdraw(1L))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(UserErrorCode.REPRESENTATIVE_ORGANIZATION_REMAINS);
+	}
+
+	@Test
+	@DisplayName("탈퇴하면 DRAFT 지원서는 지우고 SUBMITTED 지원서는 취소 표시만 하며, 스크랩 삭제·운영진 소속 해제·"
+		+ "상태 변경·refresh token 폐기까지 한다")
+	void withdrawSucceeds() {
+		when(memberRepository.existsByUserIdAndRoleAndLeftAtIsNull(1L, MemberRole.REPRESENTATIVE)).thenReturn(false);
+		Application draft = Application.create(mock(Posting.class), null, user);
+		Application submitted = Application.create(mock(Posting.class), null, user);
+		submitted.submit("{}", LocalDateTime.now());
+		when(applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, ApplicationStatus.DRAFT))
+			.thenReturn(List.of(draft));
+		when(applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, ApplicationStatus.SUBMITTED))
+			.thenReturn(List.of(submitted));
+		Organization organization = organization();
+		Member member = Member.create(organization, user, null, MemberRole.OPERATOR);
+		when(memberRepository.findAllByUserIdAndLeftAtIsNull(1L)).thenReturn(List.of(member));
+
+		userService.withdraw(1L);
+
+		verify(answerRepository).deleteAllByApplication(draft);
+		verify(applicationRepository).delete(draft);
+		assertThat(submitted.getWithdrawnAt()).isNotNull();
+		verify(scrapRepository).deleteAllByUser(user);
+		assertThat(member.getLeftAt()).isNotNull();
+		assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
+		verify(refreshTokenRepository).deleteAllByUserId(1L);
 	}
 
 	private Organization organization() {

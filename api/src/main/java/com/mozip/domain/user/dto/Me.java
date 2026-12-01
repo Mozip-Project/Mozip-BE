@@ -19,6 +19,11 @@ public record Me(
 	UserStatus status,
 	Role lastRole,
 	School school,
+	// S3 fileKey. UserGraphqlController가 presigned GET URL로 변환해 응답
+	String profileImageUrl,
+	String department,
+	Integer grade,
+	String contactEmail,
 	boolean marketingAgreed,
 	LocalDateTime termsAgreedAt,
 	// 운영진으로 소속된 단체 목록 (단체 전환 선택 UI에 사용)
