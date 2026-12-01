@@ -76,6 +76,17 @@ class MessageEntityTest {
 	}
 
 	@Test
+	@DisplayName("공지는 DRAFT를 거치지 않고 만든 시점부터 SENDING이고 type은 NOTICE다")
+	void createsNoticeAlreadySending() {
+		Message message = Message.createNoticeSending(null, sender, MessageTarget.ALL, "제목", "본문");
+
+		assertThat(message.getType()).isEqualTo(MessageType.NOTICE);
+		assertThat(message.getTarget()).isEqualTo(MessageTarget.ALL);
+		assertThat(message.getStatus()).isEqualTo(MessageStatus.SENDING);
+		assertThat(message.isDraft()).isFalse();
+	}
+
+	@Test
 	@DisplayName("전달 내역은 PENDING으로 만들어지고 주소가 비면 만들 수 없다")
 	void createsPendingDelivery() {
 		Message message = create("제목", "본문");
