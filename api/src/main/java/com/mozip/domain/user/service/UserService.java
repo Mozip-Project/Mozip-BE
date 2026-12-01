@@ -150,7 +150,7 @@ public class UserService {
 	}
 
 	private static String phoneChangeSmsText(String code) {
-		return "[모집] 인증번호 [%s]를 입력해주세요. (3분 안에 입력해주세요)".formatted(code);
+		return "[모집] 인증번호 [%s]를 입력해주세요. (5분 안에 입력해주세요)".formatted(code);
 	}
 
 	// JWT 필터는 DB를 안 보고 토큰 claim만으로 인증하므로, 토큰 발급 이후 상태가 바뀐 회원(잠김/탈퇴)을

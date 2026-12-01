@@ -191,7 +191,7 @@ extend type Mutation {
     """
     verifySchoolEmail(email: String!, code: String!): Boolean! @public
     """
-    로그인 없이도 호출 가능. 휴대폰으로 인증번호를 보냄(3분 유효). 이미 가입된 번호면 USER_001.
+    로그인 없이도 호출 가능. 휴대폰으로 인증번호를 보냄(5분 유효). 이미 가입된 번호면 USER_001.
     짧은 시간에 반복 요청하면 USER_429
     """
     requestPhoneVerification(phone: String!): Boolean! @public
@@ -212,7 +212,7 @@ extend type Mutation {
     """
     withdraw: Boolean!
     """
-    로그인 필요. 새 번호로 인증번호를 보냄(3분 유효). 이미 다른 회원이 쓰는 번호면 USER_001.
+    로그인 필요. 새 번호로 인증번호를 보냄(5분 유효). 이미 다른 회원이 쓰는 번호면 USER_001.
     짧은 시간에 반복 요청하면 USER_429
     """
     requestPhoneChange(newPhone: String!): Boolean!

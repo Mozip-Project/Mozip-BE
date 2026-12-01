@@ -23,7 +23,7 @@ public class RedisEmailVerificationCodeStore implements EmailVerificationCodeSto
 		this(redisTemplate, namespace, CODE_TTL);
 	}
 
-	// 인증번호 유효 시간만 도메인마다 다르게 둘 수 있는 생성자(예: 휴대폰 인증은 3분, 그 외는 기본 5분)
+	// 인증번호 유효 시간만 도메인마다 다르게 둘 수 있는 생성자(그 외는 기본 5분)
 	public RedisEmailVerificationCodeStore(StringRedisTemplate redisTemplate, String namespace, Duration codeTtl) {
 		this.redisTemplate = redisTemplate;
 		this.namespace = namespace;
