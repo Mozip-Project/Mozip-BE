@@ -86,6 +86,40 @@ class NotificationGraphqlControllerTest {
 			.containsExactly(2);
 	}
 
+	@Test
+	@DisplayName("updateNotificationSettings로 marketingAgreed를 켜면 notificationSettings와 me.marketingAgreed가 같이 바뀐다")
+	void updateNotificationSettingsTurnsOnMarketingAgreed() {
+		asUser(user).document("""
+			mutation {
+				updateNotificationSettings(input: { notifyResult: true, notifyScrap: true, notifyOperator: true, marketingAgreed: true }) {
+					marketingAgreed
+					marketingAgreedAt
+				}
+			}
+			""")
+			.execute()
+			.path("updateNotificationSettings.marketingAgreed").entity(Boolean.class).isEqualTo(true);
+
+		asUser(user).document("{ me { marketingAgreed notificationSettings { marketingAgreed } } }")
+			.execute()
+			.path("me.marketingAgreed").entity(Boolean.class).isEqualTo(true)
+			.path("me.notificationSettings.marketingAgreed").entity(Boolean.class).isEqualTo(true);
+	}
+
+	@Test
+	@DisplayName("updateNotificationSettings에 marketingAgreed를 생략하면 기존 값을 유지한다")
+	void updateNotificationSettingsOmittingMarketingAgreedKeepsCurrentValue() {
+		asUser(user).document("""
+			mutation {
+				updateNotificationSettings(input: { notifyResult: true, notifyScrap: true, notifyOperator: true }) {
+					marketingAgreed
+				}
+			}
+			""")
+			.execute()
+			.path("updateNotificationSettings.marketingAgreed").entity(Boolean.class).isEqualTo(false);
+	}
+
 	private HttpGraphQlTester asUser(User user) {
 		String accessToken = jwtProvider.createAccessToken(user.getId(), Authority.USER);
 		// MockMvc는 Cookie 헤더 문자열을 파싱하지 않으므로 WebTestClient의 쿠키로 전달

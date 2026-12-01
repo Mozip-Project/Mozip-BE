@@ -49,7 +49,7 @@ public class NotificationGraphqlController {
 	public NotificationSettings updateNotificationSettings(@Argument @Valid UpdateNotificationSettingsInput input,
 		@AuthenticationPrincipal AuthUser authUser) {
 		return notificationService.updateSettings(authUser.userId(), input.notifyResult(), input.notifyScrap(),
-			input.notifyOperator());
+			input.notifyOperator(), input.marketingAgreed());
 	}
 
 	// 각 알림이 속한 탭(지원자/운영진)의 읽지 않은 개수. role 없이 조회해 두 탭이 섞여도 항목마다 자기 탭 기준으로 셈
