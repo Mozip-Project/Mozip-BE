@@ -22,7 +22,7 @@ data:
   MAIL_SENDER_NAME: "모집"
   # worker에서만 씀. dev용 SOLAPI 계정으로 발송 확인 중 (#143). 발신번호는 실제 등록된 번호로 교체 필요
   SMS_PROVIDER: "solapi"
-  SOLAPI_SENDER_NUMBER: ""
+  SOLAPI_SENDER_NUMBER: "01047637315"
   # 단체 생성 심사 디스코드 연동. 공개키와 허용 역할/사용자를 채운 뒤 true로 바꾼다 (봇 토큰은 mozip-secret의 DISCORD_BOT_TOKEN)
   DISCORD_ENABLED: "true"
   # 디스코드 개발자 콘솔 General Information의 Public Key. 비면 Interactions 요청은 전부 401
