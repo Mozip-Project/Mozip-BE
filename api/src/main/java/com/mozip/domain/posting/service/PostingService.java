@@ -37,6 +37,7 @@ import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.PostingFilter;
+import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PostingImageInput;
 import com.mozip.domain.posting.dto.PostingPage;
 import com.mozip.domain.posting.dto.QuestionInput;
@@ -259,13 +260,16 @@ public class PostingService {
 		return thumbnailByPostingId;
 	}
 
-	public List<Posting> findOrganizationPostings(Long userId, Long organizationId, List<PostingStatus> statuses) {
+	public OrganizationPostings findOrganizationPostings(Long userId, Long organizationId,
+		List<PostingStatus> statuses) {
 		requireOperator(userId, organizationId);
 		Organization organization = organizationAccessChecker.getOrganization(organizationId);
 		List<PostingStatus> targetStatuses = statuses != null && !statuses.isEmpty()
 			? statuses
 			: List.of(PostingStatus.values());
-		return postingRepository.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(organization, targetStatuses);
+		List<Posting> postings = postingRepository.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(organization,
+			targetStatuses);
+		return new OrganizationPostings(postings, postings.size());
 	}
 
 	private Posting createDraft(Long organizationId, PostingDraftInput input) {

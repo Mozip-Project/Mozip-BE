@@ -275,6 +275,44 @@ class PostingGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("organizationPostings는 postings와 totalCount를 함께 반환하고, 그 단체 운영진이 아니면 COMMON_403이다")
+	void organizationPostingsReturnsPostingsWithTotalCount() {
+		User operator = saveOperator();
+		Organization organization = saveOrganization(operator);
+		postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("운영진 홈 조회용 공고"));
+
+		graphQlTester.mutate()
+			.webTestClient(client -> client.defaultCookie(AuthCookieManager.ACCESS_TOKEN_COOKIE,
+				jwtProvider.createAccessToken(operator.getId(), Authority.USER)))
+			.build()
+			.document("""
+				query($organizationId: ID!) {
+					organizationPostings(organizationId: $organizationId) {
+						postings { id title }
+						totalCount
+					}
+				}
+				""")
+			.variable("organizationId", organization.getId())
+			.execute()
+			.path("organizationPostings.postings[0].title").entity(String.class).isEqualTo("운영진 홈 조회용 공고")
+			.path("organizationPostings.totalCount").entity(Integer.class).isEqualTo(1);
+
+		User other = saveOperator();
+		asUser(other).document("""
+			query($organizationId: ID!) {
+				organizationPostings(organizationId: $organizationId) {
+					totalCount
+				}
+			}
+			""")
+			.variable("organizationId", organization.getId())
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
+	}
+
+	@Test
 	@DisplayName("closedSlots를 생략해서 저장해도 interviewTimeRanges 조회가 non-null 에러 없이 빈 배열을 돌려준다")
 	void closedSlotsDefaultsToEmptyListWhenOmitted() {
 		User operator = saveOperator();

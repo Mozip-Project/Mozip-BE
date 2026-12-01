@@ -196,6 +196,14 @@ type PostingPage {
     hasNext: Boolean!
 }
 
+"운영진 홈의 단체 공고 목록과 개수"
+type OrganizationPostings {
+    "status 인자로 거른 공고 목록 (draftStep 포함)"
+    postings: [Posting!]!
+    "status 인자로 거른 공고 개수"
+    totalCount: Int!
+}
+
 "내가 스크랩한 공고 목록 페이지"
 type ScrapPage {
     items: [Posting!]!
@@ -355,8 +363,8 @@ extend type Query {
     posting(id: ID!): Posting! @public
     "모집 중(RECRUITING) 공고 카드 목록"
     postings(filter: PostingFilter, sort: PostingSort = LATEST, page: Int = 0, size: Int = 20): PostingPage! @public
-    "운영진 홈의 단체 공고 목록 (draftStep 포함). COMMON_403이면 그 단체 운영진이 아님"
-    organizationPostings(organizationId: ID!, status: [PostingStatus!]): [Posting!]!
+    "운영진 홈의 단체 공고 목록과 개수 (draftStep 포함). COMMON_403이면 그 단체 운영진이 아님"
+    organizationPostings(organizationId: ID!, status: [PostingStatus!]): OrganizationPostings!
     "내가 스크랩한 공고 목록. 마감된 공고도 포함"
     myScraps(page: Int = 0, size: Int = 20): ScrapPage!
 }
