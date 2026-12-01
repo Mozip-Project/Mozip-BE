@@ -181,7 +181,7 @@ class DocEvaluationServiceTest {
 	@DisplayName("없는 공고의 목록은 POSTING_404, 없거나 제출 전인 지원서의 평가 조회와 저장은 EVALUATION_404다")
 	void notFound() {
 		Application draft = applicationService.saveDraft(saveApplicant("임시저장").getId(), posting.getId(),
-			new ApplicationInput(backend.getId(), List.of(), null));
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
 
 		assertBusinessError(() -> docEvaluationService.findApplications(operator.getId(), -1L, null, null, null,
 			null, null), PostingErrorCode.NOT_FOUND, null);
@@ -227,7 +227,7 @@ class DocEvaluationServiceTest {
 		Application drafted = submitApplication("나", backend);
 		Application saved = submitApplication("다", frontend);
 		applicationService.saveDraft(saveApplicant("임시저장").getId(), posting.getId(),
-			new ApplicationInput(backend.getId(), List.of(), null));
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
 		docEvaluationService.save(operator.getId(), input(drafted, Opinion.HOLD, null, "작성 중"), false);
 		docEvaluationService.save(operator.getId(), input(saved, Opinion.PASS, frontendScores(5, 5), null), true);
 		// 다른 운영진의 평가는 내 상태에 영향이 없음
@@ -630,7 +630,7 @@ class DocEvaluationServiceTest {
 		Application middle = submitApplication("나", frontend);
 		Application newest = submitApplication("다", backend);
 		applicationService.saveDraft(saveApplicant("제출 전").getId(), posting.getId(),
-			new ApplicationInput(backend.getId(), List.of(), null));
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
 		docEvaluationService.save(otherOperator.getId(), input(newest, Opinion.PASS, backendScores(3, 3), null), true);
 
 		SaveDocEvaluationPayload autoSaved = docEvaluationService.save(operator.getId(),
@@ -745,7 +745,7 @@ class DocEvaluationServiceTest {
 		List<AnswerInput> answers) {
 		User applicant = saveApplicant(name);
 		Application application = applicationService.saveDraft(applicant.getId(), targetPosting.getId(),
-			new ApplicationInput(position != null ? position.getId() : null, answers, null));
+			new ApplicationInput(position != null ? position.getId() : null, answers, null, null, null, null));
 		return applicationService.submit(applicant.getId(), application.getId());
 	}
 
@@ -776,7 +776,7 @@ class DocEvaluationServiceTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -784,7 +784,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -792,7 +792,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(boolean docScorePerQuestion, List<QuestionInput> questions) {
@@ -800,7 +800,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			docScorePerQuestion, questions);
+			docScorePerQuestion, questions, null);
 	}
 
 }

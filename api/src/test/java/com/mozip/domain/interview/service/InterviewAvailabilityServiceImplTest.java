@@ -159,7 +159,7 @@ class InterviewAvailabilityServiceImplTest {
 	void rejectPostingWithoutInterview() {
 		Posting posting = recruitingPosting(false);
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(null, List.of(), null));
+			new ApplicationInput(null, List.of(), null, null, null, null));
 
 		assertThatThrownBy(() -> interviewAvailabilityService.reselect(applicant.getId(), application.getId(),
 			List.of(FIRST_SLOT)))
@@ -218,7 +218,7 @@ class InterviewAvailabilityServiceImplTest {
 		Posting posting = recruitingPosting(true);
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), availableTimes));
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), availableTimes, null, null, null));
 		return applicationService.submit(applicant.getId(), application.getId());
 	}
 
@@ -229,7 +229,7 @@ class InterviewAvailabilityServiceImplTest {
 				null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 				true, null,
 				null, null, null, null, null, null, null,
-				null, null));
+				null, null, null));
 		if (hasInterview) {
 			postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 				new PostingDraftInput(null, null, null, null, null, null, null, null,
@@ -237,14 +237,14 @@ class InterviewAvailabilityServiceImplTest {
 					null, null,
 					true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
 					List.of(new InterviewTimeRangeInput(null, DATE, LocalTime.of(10, 0), LocalTime.of(11, 0), List.of())),
-					null, null));
+					null, null, null));
 		}
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			new PostingDraftInput(null, null, null, null, null, null, null, null,
 				null, null, null, null, null,
 				null, null,
 				null, null, null, null, null, null, null,
-				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null));
 		postingService.publish(operator.getId(), posting.getId());
 		return posting;
 	}

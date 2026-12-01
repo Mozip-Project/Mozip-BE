@@ -355,7 +355,7 @@ class MessageGraphqlControllerTest {
 		jdbcTemplate.update("update users set school_id = ?, contact_email = ? where id = ?", schoolId, contactEmail,
 			applicant.getId());
 		Application application = applicationService.saveDraft(applicant.getId(), postingId,
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null));
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
 		applicationService.submit(applicant.getId(), application.getId());
 		jdbcTemplate.update("update applications set doc_result = ? where id = ?", docResult, application.getId());
 		return application;
@@ -380,7 +380,7 @@ class MessageGraphqlControllerTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -388,7 +388,7 @@ class MessageGraphqlControllerTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -396,7 +396,7 @@ class MessageGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null);
 	}
 
 }
