@@ -24,6 +24,7 @@ enum QuestionType {
     SINGLE_CHOICE
     MULTI_CHOICE
     FILE_LINK
+    "행 단위 입력. 활동 경험 문항도 별도 유형 없이 이걸로 표현함 (options.columns/maxRows 참고)"
     TABLE
 }
 
@@ -58,6 +59,8 @@ type Posting {
     allowEnrolled: Boolean!
     "지원 자격: 휴학생"
     allowOnLeave: Boolean!
+    "지원자 프로필 사진 필수 여부. true면 제출 시 프로필 사진이 없으면 APPLICATION_400(fieldErrors)"
+    profilePhotoRequired: Boolean!
     "지원 자격 직접 입력 (예: 1~3학년, 졸업 예정자 가능)"
     eligibilityNote: String
     "활동 기간 시작 월 (1일)"
@@ -142,9 +145,9 @@ type Question {
 type QuestionOptions {
     "SINGLE_CHOICE / MULTI_CHOICE 보기"
     choices: [String!]
-    "TABLE 열 이름"
+    "TABLE 열 이름. 활동 경험이면 켠 입력 항목 이름 (예: [\"활동명\", \"활동 기간\", \"역할\", \"주요 성과\"])"
     columns: [String!]
-    "TABLE 최대 행"
+    "TABLE 최대 행. 활동 경험 기본값은 3"
     maxRows: Int
     "FILE_LINK 최대 개수"
     maxFiles: Int
@@ -276,8 +279,9 @@ input PositionInput {
 "해당 유형 값만 채움"
 input QuestionOptionsInput {
     choices: [String!]
+    "TABLE 열 이름. 활동 경험이면 켠 입력 항목 이름"
     columns: [String!]
-    "1 이상"
+    "1 이상. 활동 경험 기본값은 3"
     maxRows: Int
     "1 이상"
     maxFiles: Int
@@ -325,6 +329,8 @@ input PostingDraftInput {
     fee: String
     allowEnrolled: Boolean
     allowOnLeave: Boolean
+    "지원자 프로필 사진 필수 여부"
+    profilePhotoRequired: Boolean
     "최대 200자. 생략 = 기존 값 유지, null = 지움"
     eligibilityNote: String
     "생략 = 기존 값 유지, null = 지움"

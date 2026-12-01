@@ -303,6 +303,9 @@ public class PostingService {
 			resolve(input.activityEndedOn(), posting.getActivityEndedOn()),
 			orElse(input.recruitStartAt(), posting.getRecruitStartAt()),
 			orElse(input.recruitEndAt(), posting.getRecruitEndAt()));
+		if (input.profilePhotoRequired() != null) {
+			posting.changeProfilePhotoRequired(input.profilePhotoRequired());
+		}
 		if (input.images() != null) {
 			replaceImages(posting, input.images());
 		}
@@ -550,7 +553,8 @@ public class PostingService {
 	private static boolean touchesBasicStep(PostingDraftInput input) {
 		return input.title() != null || input.content() != null || !input.semester().isOmitted()
 			|| !input.region().isOmitted() || !input.fee().isOmitted() || input.allowEnrolled() != null
-			|| input.allowOnLeave() != null || !input.eligibilityNote().isOmitted()
+			|| input.allowOnLeave() != null || input.profilePhotoRequired() != null
+			|| !input.eligibilityNote().isOmitted()
 			|| !input.activityStartedOn().isOmitted() || !input.activityEndedOn().isOmitted()
 			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null;
 	}
