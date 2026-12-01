@@ -37,6 +37,7 @@ import com.mozip.domain.message.repository.MessageRepository;
 import com.mozip.domain.organization.service.OrganizationAccessChecker;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
+import com.mozip.domain.posting.entity.PostingStatus;
 import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
@@ -132,6 +133,38 @@ public class MessageService {
 		return buildResultMessages(posting, type, candidates);
 	}
 
+	// 공지 발송. 초안 저장 UI가 없어 이 호출 하나로 Message(SENDING)를 만들고 바로 발송을 시작함.
+	// 같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). 이메일 경고가 있는 지원자는 메일에서만 빠지고 알림은 전원에게 보냄
+	@Transactional
+	public Message sendNotice(Long userId, Long postingId, MessageTarget recipientType, String subject,
+		String body) {
+		Posting posting = findPostingForOperator(userId, postingId);
+		if (posting.isDraft()) {
+			throw new BusinessException(MessageErrorCode.CONFLICT, MessageConflictReason.POSTING_NOT_PUBLISHED)
+				.addContext("postingId", posting.getId());
+		}
+		validateContent(subject, body);
+
+		List<Candidate> candidates = findNoticeCandidates(posting, recipientType);
+		if (candidates.isEmpty()) {
+			throw notSendable(MessageSendReason.NO_RECIPIENTS, posting, recipientType);
+		}
+		List<Candidate> sendable = candidates.stream().filter(Candidate::sendable).toList();
+		if (sendable.isEmpty()) {
+			throw notSendable(MessageSendReason.NO_SENDABLE_RECIPIENTS, posting, recipientType);
+		}
+
+		User sender = userRepository.getReferenceById(userId);
+		Message message = messageRepository.saveAndFlush(
+			Message.createNoticeSending(posting, sender, recipientType, subject, body));
+		List<MessageDelivery> deliveries = messageDeliveryRepository.saveAll(sendable.stream()
+			.map(candidate -> MessageDelivery.create(message, candidate.application(), candidate.email()))
+			.toList());
+		messageNotifier.notifyNotice(message, candidates.stream().map(Candidate::application).toList());
+		messageMailQueue.enqueue(message, deliveries);
+		return message;
+	}
+
 	// 같은 (공고, type, target)의 첫 저장이 동시에 들어오면 uk_messages_posting_id_type_target을 어김.
 	// 그 트랜잭션은 더 쓸 수 없어 500 대신 다시 요청하면 되는 409로 바꿔서 던짐
 	private Message createDraft(Posting posting, User sender, MessageType type, MessageTarget target, String subject,
@@ -188,6 +221,39 @@ public class MessageService {
 			.collect(Collectors.toMap(Message::getTarget, Function.identity()));
 	}
 
+	// 공지 받는 사람. ALL은 제출된 지원서 전원, PASS/FAIL은 공고 단계에 맞는 결과(서류 또는 최종)가 그 값인 지원자만.
+	// 결과가 아직 없는 단계(RECRUITING, DOC_REVIEW)에서 PASS/FAIL을 부르면 전원 제외돼 0명이 됨(NO_RECIPIENTS)
+	private List<Candidate> findNoticeCandidates(Posting posting, MessageTarget recipientType) {
+		List<Application> applications = applicationRepository
+			.findAllByPostingAndStatus(posting, ApplicationStatus.SUBMITTED)
+			.stream()
+			.filter(application -> matchesRecipientType(posting.getStatus(), recipientType, application))
+			.toList();
+		userRepository.findAllById(applications.stream().map(a -> a.getUser().getId()).distinct().toList());
+
+		EmailWarningChecker checker = new EmailWarningChecker(
+			schoolRepository.findAll().stream().map(School::getEmailDomain).toList());
+		return applications.stream()
+			.sorted(Comparator.comparing((Application a) -> a.getUser().getName()).thenComparing(Application::getId))
+			.map(application -> {
+				String email = normalizeEmail(application.getUser().getContactEmail());
+				return new Candidate(application, email, checker.check(email));
+			})
+			.toList();
+	}
+
+	// 공고가 FINAL_RESULT 단계 이후면 최종 결과, 그 전이면 서류 결과를 기준으로 고름
+	private static boolean matchesRecipientType(PostingStatus postingStatus, MessageTarget recipientType,
+		Application application) {
+		if (recipientType == MessageTarget.ALL) {
+			return true;
+		}
+		MessageTarget resultTarget = postingStatus == PostingStatus.FINAL_RESULT || postingStatus == PostingStatus.ENDED
+			? finalResultTarget(application)
+			: docResultTarget(application);
+		return resultTarget == recipientType;
+	}
+
 	// 받는 사람 = 제출된 지원서 중 서류 결과(DOC_RESULT) 또는 최종 결과(FINAL_RESULT)가 PASS나 FAIL인 지원자.
 	// 최종 결과는 서류 합격자에게만 정하므로 서류 불합격자는 최종 결과 안내를 받지 않음.
 	// 지원자용 리졸버는 결과 발표 전까지 값을 가리지만 운영진 화면이라 엔티티의 실제 값을 씀. 이름순, 동명이인은 지원서 id순
@@ -221,20 +287,26 @@ public class MessageService {
 	}
 
 	private static MessageTarget targetOf(MessageType type, Application application) {
-		if (type == MessageType.FINAL_RESULT) {
-			if (application.getDocResult() != DocResult.PASS) {
-				return null;
-			}
-			return switch (application.getFinalResult()) {
-				case PASS -> MessageTarget.PASS;
-				case FAIL -> MessageTarget.FAIL;
-				case PENDING -> null;
-			};
-		}
+		return type == MessageType.FINAL_RESULT ? finalResultTarget(application) : docResultTarget(application);
+	}
+
+	private static MessageTarget docResultTarget(Application application) {
 		return switch (application.getDocResult()) {
 			case PASS -> MessageTarget.PASS;
 			case FAIL -> MessageTarget.FAIL;
 			default -> null;
+		};
+	}
+
+	// 최종 결과는 서류 합격자에게만 정하므로 서류 불합격자는 항상 null(제외)
+	private static MessageTarget finalResultTarget(Application application) {
+		if (application.getDocResult() != DocResult.PASS) {
+			return null;
+		}
+		return switch (application.getFinalResult()) {
+			case PASS -> MessageTarget.PASS;
+			case FAIL -> MessageTarget.FAIL;
+			case PENDING -> null;
 		};
 	}
 

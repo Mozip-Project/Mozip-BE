@@ -109,6 +109,7 @@ class MessageServiceTest {
 	private EntityManager entityManager;
 
 	private Long operatorId;
+	private Long organizationId;
 	private Long postingId;
 	private Long questionId;
 	private Long schoolId;
@@ -129,6 +130,7 @@ class MessageServiceTest {
 		postingService.publish(operator.getId(), posting.getId());
 
 		operatorId = operator.getId();
+		organizationId = organization.getId();
 		postingId = posting.getId();
 		questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 		schoolId = school.getId();
@@ -398,6 +400,137 @@ class MessageServiceTest {
 		assertThat(result.pass().message().getStatus()).isEqualTo(MessageStatus.SENDING);
 		assertThat(result.fail().message().getStatus()).isEqualTo(MessageStatus.SENDING);
 		assertThat(messageDeliveryRepository.findAll()).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("공지는 운영진이 아니면 COMMON_403이고 없는 공고는 POSTING_404다")
+	void sendNoticeRejectsNonOperator() {
+		submitApplication("지원자", "PENDING", "a@gmail.com");
+		Long outsiderId = saveUser("외부인").getId();
+
+		assertBusinessException(() -> messageService.sendNotice(outsiderId, postingId, MessageTarget.ALL, "제목", "본문"),
+			CommonErrorCode.FORBIDDEN, null);
+		assertBusinessException(() -> messageService.sendNotice(operatorId, -1L, MessageTarget.ALL, "제목", "본문"),
+			PostingErrorCode.NOT_FOUND, null);
+		assertThat(messageRepository.findAll()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("게시 전(DRAFT) 공고에 공지를 보내면 MESSAGE_409(POSTING_NOT_PUBLISHED)다")
+	void sendNoticeRejectsDraftPosting() {
+		Posting draftPosting = postingService.saveDraft(operatorId, organizationId, null, basicInput("초안 공고"));
+
+		assertBusinessException(
+			() -> messageService.sendNotice(operatorId, draftPosting.getId(), MessageTarget.ALL, "제목", "본문"),
+			MessageErrorCode.CONFLICT, MessageConflictReason.POSTING_NOT_PUBLISHED);
+	}
+
+	@Test
+	@DisplayName("공지 제목이 비었거나 100자를 넘거나 본문이 비었거나 1,000자를 넘으면 COMMON_400이다")
+	void sendNoticeRejectsInvalidContent() {
+		assertInvalidInput(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, " ", "본문"),
+			MessageInputReason.SUBJECT_REQUIRED);
+		assertInvalidInput(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL,
+			"가".repeat(Message.SUBJECT_MAX_LENGTH + 1), "본문"), MessageInputReason.SUBJECT_TOO_LONG);
+		assertInvalidInput(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", ""),
+			MessageInputReason.BODY_REQUIRED);
+		assertInvalidInput(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목",
+			"나".repeat(Message.BODY_MAX_LENGTH + 1)), MessageInputReason.BODY_TOO_LONG);
+		assertThat(messageRepository.findAll()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("recipientType=ALL이면 제출된 지원서 전원에게 보내고, 같은 공고에 다시 보낼 수 있다")
+	void sendNoticeToAllAndAllowsResend() {
+		Application a1 = submitApplication("가지원자", "PENDING", "a@gmail.com");
+		Application a2 = submitApplication("나지원자", "PENDING", "b@gmail.com");
+
+		Message first = messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "공지 제목", "공지 본문");
+
+		assertThat(first.getType()).isEqualTo(MessageType.NOTICE);
+		assertThat(first.getTarget()).isEqualTo(MessageTarget.ALL);
+		assertThat(first.getStatus()).isEqualTo(MessageStatus.SENDING);
+		assertThat(messageDeliveryRepository.findAllByMessageInOrderById(List.of(first)))
+			.extracting(delivery -> delivery.getApplication().getId())
+			.containsExactlyInAnyOrder(a1.getId(), a2.getId());
+
+		// 같은 공고에 다시 보내도 ALREADY_SENT 없이 새 메시지가 또 만들어짐
+		Message second = messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "두 번째 공지", "본문");
+		assertThat(second.getId()).isNotEqualTo(first.getId());
+		assertThat(messageRepository.findAllByPostingAndType(first.getPosting(), MessageType.NOTICE)).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("공고가 DOC_REVIEW 단계면 recipientType=PASS/FAIL은 서류 결과를 기준으로 고른다")
+	void sendNoticeByDocResultBeforeFinalStage() {
+		Application pass = submitApplication("합격자", "PASS", "pass@gmail.com");
+		submitApplication("불합격자", "FAIL", "fail@gmail.com");
+		setPostingStatus("DOC_REVIEW");
+
+		Message message = messageService.sendNotice(operatorId, postingId, MessageTarget.PASS, "제목", "본문");
+
+		assertThat(messageDeliveryRepository.findAllByMessageInOrderById(List.of(message)))
+			.extracting(delivery -> delivery.getApplication().getId())
+			.containsExactly(pass.getId());
+	}
+
+	@Test
+	@DisplayName("공고가 FINAL_RESULT 단계면 recipientType=PASS/FAIL은 최종 결과를 기준으로 고른다")
+	void sendNoticeByFinalResultAfterFinalStage() {
+		Application finalPass = submitApplication("최종합격", "PASS", "finalpass@gmail.com");
+		setFinalResult(finalPass, "PASS");
+		Application finalFail = submitApplication("최종불합격", "PASS", "finalfail@gmail.com");
+		setFinalResult(finalFail, "FAIL");
+		submitApplication("서류불합격", "FAIL", "docfail@gmail.com");
+		setPostingStatus("FINAL_RESULT");
+
+		Message message = messageService.sendNotice(operatorId, postingId, MessageTarget.PASS, "제목", "본문");
+
+		assertThat(messageDeliveryRepository.findAllByMessageInOrderById(List.of(message)))
+			.extracting(delivery -> delivery.getApplication().getId())
+			.containsExactly(finalPass.getId());
+	}
+
+	@Test
+	@DisplayName("결과가 아직 정해지지 않은 단계에서 PASS/FAIL을 보내면 MESSAGE_422(NO_RECIPIENTS)다")
+	void sendNoticeRejectsPassFailBeforeResultDecided() {
+		submitApplication("지원자", "PENDING", "a@gmail.com");
+
+		assertBusinessException(
+			() -> messageService.sendNotice(operatorId, postingId, MessageTarget.PASS, "제목", "본문"),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.NO_RECIPIENTS);
+	}
+
+	@Test
+	@DisplayName("제출된 지원서가 없으면 MESSAGE_422(NO_RECIPIENTS)다")
+	void sendNoticeRejectsNoRecipients() {
+		assertBusinessException(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", "본문"),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.NO_RECIPIENTS);
+		assertThat(messageRepository.findAll()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("받는 사람 전원이 이메일 경고면 MESSAGE_422(NO_SENDABLE_RECIPIENTS)고 메시지가 만들어지지 않는다")
+	void sendNoticeRejectsAllWarned() {
+		submitApplication("오타", "PENDING", "typo@gmai.com");
+		submitApplication("없음", "PENDING", null);
+
+		assertBusinessException(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", "본문"),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.NO_SENDABLE_RECIPIENTS);
+		assertThat(messageRepository.findAll()).isEmpty();
+	}
+
+	private void setPostingStatus(String status) {
+		entityManager.flush();
+		jdbcTemplate.update("update postings set status = ? where id = ?", status, postingId);
+		entityManager.clear();
+	}
+
+	private void setFinalResult(Application application, String finalResult) {
+		entityManager.flush();
+		jdbcTemplate.update("update applications set final_result = ? where id = ?", finalResult,
+			application.getId());
+		entityManager.clear();
 	}
 
 	// DB에 실제로 들어간 상태를 봄
