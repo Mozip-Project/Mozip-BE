@@ -61,6 +61,11 @@ public class User extends BaseEntity {
 	@Column(nullable = false)
 	private boolean marketingAgreed;
 
+	// marketingAgreed 동의 또는 철회 시각. 가입 시엔 termsAgreedAt과 같은 값, 이후 updateNotificationSettings로 값이
+	// 바뀔 때만 갱신(정보통신망법상 처리 일자를 알려야 함)
+	@Column(nullable = false)
+	private LocalDateTime marketingAgreedAt;
+
 	@Column(nullable = false)
 	private LocalDateTime termsAgreedAt;
 
@@ -97,6 +102,7 @@ public class User extends BaseEntity {
 		this.status = UserStatus.ACTIVE;
 		this.lastRole = lastRole;
 		this.marketingAgreed = marketingAgreed;
+		this.marketingAgreedAt = termsAgreedAt;
 		this.termsAgreedAt = termsAgreedAt;
 		this.notifyResult = true;
 		this.notifyScrap = true;
@@ -134,10 +140,16 @@ public class User extends BaseEntity {
 		}
 	}
 
-	public void updateNotificationSettings(boolean notifyResult, boolean notifyScrap, boolean notifyOperator) {
+	// marketingAgreed가 실제로 바뀔 때만 marketingAgreedAt(동의/철회 시각)도 같이 갱신
+	public void updateNotificationSettings(boolean notifyResult, boolean notifyScrap, boolean notifyOperator,
+		boolean marketingAgreed, LocalDateTime now) {
 		this.notifyResult = notifyResult;
 		this.notifyScrap = notifyScrap;
 		this.notifyOperator = notifyOperator;
+		if (this.marketingAgreed != marketingAgreed) {
+			this.marketingAgreed = marketingAgreed;
+			this.marketingAgreedAt = now;
+		}
 	}
 
 	// 지원자/운영진 홈 전환

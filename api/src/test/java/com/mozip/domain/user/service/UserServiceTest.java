@@ -92,7 +92,7 @@ class UserServiceTest {
 		Organization organization = organization();
 		Member member = Member.create(organization, user, null, MemberRole.OPERATOR);
 		when(memberRepository.findByUserId(1L)).thenReturn(List.of(member));
-		user.updateNotificationSettings(false, true, false);
+		user.updateNotificationSettings(false, true, false, user.isMarketingAgreed(), LocalDateTime.now());
 
 		Me me = userService.me(1L);
 
