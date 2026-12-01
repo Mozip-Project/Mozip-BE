@@ -131,6 +131,30 @@ class AuthIntegrationTest {
 	}
 
 	@Test
+	@DisplayName("profileImageUrl(PROFILE_IMAGE fileKey)로 가입하면 User.profileImageUrl이 채워진다")
+	void signupSavesProfileImageUrl() throws Exception {
+		String phone = randomPhone();
+
+		mockMvc.perform(post("/auth/signup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(signupJsonWithProfileImage(phone, "profile-image/2026/01/uuid.png")))
+			.andExpect(status().isCreated());
+
+		assertThat(userRepository.findByPhone(phone)).get()
+			.satisfies(user -> assertThat(user.getProfileImageUrl()).isEqualTo("profile-image/2026/01/uuid.png"));
+	}
+
+	@Test
+	@DisplayName("다른 purpose의 fileKey로 profileImageUrl을 보내면 COMMON_400으로 응답한다")
+	void signupRejectsWrongPurposeProfileImageUrl() throws Exception {
+		mockMvc.perform(post("/auth/signup")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(signupJsonWithProfileImage(randomPhone(), "org-logo/2026/01/uuid.png")))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("COMMON_400"));
+	}
+
+	@Test
 	@DisplayName("verifySchoolEmail로 확인한 적 없는 메일로 가입하면 SCHOOL_400(EMAIL_NOT_VERIFIED)으로 응답한다")
 	void signupWithoutConfirmingEmailFails() throws Exception {
 		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
@@ -406,6 +430,16 @@ class AuthIntegrationTest {
 
 	private void markPhoneConfirmed(String phone) {
 		redisTemplate.opsForValue().set("phone:verify:confirmed:" + phone, "1", Duration.ofMinutes(10));
+	}
+
+	private String signupJsonWithProfileImage(String phone, String profileImageUrl) {
+		String schoolEmail = "auth" + ThreadLocalRandom.current().nextInt(1_000_000) + "@" + schoolEmailDomain;
+		redisTemplate.opsForValue().set("school:verify:confirmed:" + schoolEmail, "1", Duration.ofMinutes(10));
+		markPhoneConfirmed(phone);
+		return """
+			{"phone": "%s", "password": "%s", "name": "김모집", "termsAgreed": true, "marketingAgreed": false,
+			"schoolEmail": "%s", "profileImageUrl": "%s"}
+			""".formatted(phone, PASSWORD, schoolEmail, profileImageUrl);
 	}
 
 	private static String loginJson(String phone, String password) {

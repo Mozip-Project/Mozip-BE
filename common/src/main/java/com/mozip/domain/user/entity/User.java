@@ -109,6 +109,14 @@ public class User extends BaseEntity {
 		return of(phone, encodedPassword, name, Authority.USER, Role.APPLICANT, marketingAgreed, termsAgreedAt);
 	}
 
+	// 가입 폼에서 프로필 사진을 먼저 올린 경우. profileImageUrl은 로그인 없이 발급받은 PROFILE_IMAGE presigned URL의 fileKey (#147)
+	public static User create(String phone, String encodedPassword, String name, boolean marketingAgreed,
+		LocalDateTime termsAgreedAt, String profileImageUrl) {
+		User user = create(phone, encodedPassword, name, marketingAgreed, termsAgreedAt);
+		user.profileImageUrl = profileImageUrl;
+		return user;
+	}
+
 	// 권한과 역할을 지정해 생성 (관리자 등록, 개발용 회원 등 가입 흐름 밖에서 사용)
 	public static User of(String phone, String encodedPassword, String name, Authority authority, Role lastRole,
 		boolean marketingAgreed, LocalDateTime termsAgreedAt) {

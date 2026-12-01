@@ -16,13 +16,16 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.mozip.domain.auth.dto.ChangePasswordInput;
+import com.mozip.domain.auth.dto.SignupRequest;
 import com.mozip.domain.auth.exception.AuthErrorCode;
 import com.mozip.domain.auth.exception.RefreshTokenConsumedException;
 import com.mozip.domain.auth.repository.RefreshTokenRepository;
+import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.service.SchoolVerificationService;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
@@ -40,8 +43,10 @@ class AuthServiceTest {
 	private final RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
 	private final JwtProvider jwtProvider = mock(JwtProvider.class);
 	private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+	private final SchoolVerificationService schoolVerificationService = mock(SchoolVerificationService.class);
+	private final PhoneVerificationService phoneVerificationService = mock(PhoneVerificationService.class);
 	private final AuthService authService = new AuthService(userRepository, refreshTokenRepository,
-		mock(SchoolVerificationService.class), mock(PhoneVerificationService.class), passwordEncoder, jwtProvider,
+		schoolVerificationService, phoneVerificationService, passwordEncoder, jwtProvider,
 		new JwtProperties("secret", Duration.ofMinutes(30), Duration.ofDays(14)), Clock.systemDefaultZone());
 
 	private User user;
@@ -100,6 +105,46 @@ class AuthServiceTest {
 
 		assertThat(user.getPassword()).isEqualTo("encoded-new");
 		verify(refreshTokenRepository).deleteAllByUserId(1L);
+	}
+
+	@Test
+	@DisplayName("profileImageUrl이 PROFILE_IMAGE purpose의 fileKey가 아니면 COMMON_400을 던진다")
+	void signupRejectsWrongPurposeProfileImageUrl() {
+		when(schoolVerificationService.verifyForSignup("student@school.ac.kr")).thenReturn(mock(School.class));
+
+		assertThatThrownBy(() -> authService.signup(signupRequest("org-logo/2026/01/x.png")))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(CommonErrorCode.INVALID_INPUT);
+	}
+
+	@Test
+	@DisplayName("profileImageUrl이 PROFILE_IMAGE purpose의 fileKey면 그대로 User에 저장된다")
+	void signupSavesProfileImageUrl() {
+		when(schoolVerificationService.verifyForSignup("student@school.ac.kr")).thenReturn(mock(School.class));
+
+		authService.signup(signupRequest("profile-image/2026/01/x.png"));
+
+		ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+		verify(userRepository).saveAndFlush(captor.capture());
+		assertThat(captor.getValue().getProfileImageUrl()).isEqualTo("profile-image/2026/01/x.png");
+	}
+
+	@Test
+	@DisplayName("profileImageUrl을 보내지 않아도 가입할 수 있다")
+	void signupAllowsMissingProfileImageUrl() {
+		when(schoolVerificationService.verifyForSignup("student@school.ac.kr")).thenReturn(mock(School.class));
+
+		authService.signup(signupRequest(null));
+
+		ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+		verify(userRepository).saveAndFlush(captor.capture());
+		assertThat(captor.getValue().getProfileImageUrl()).isNull();
+	}
+
+	private SignupRequest signupRequest(String profileImageUrl) {
+		return new SignupRequest("01099999999", "mozip1234", "테스트", true, false, "student@school.ac.kr",
+			profileImageUrl);
 	}
 
 }

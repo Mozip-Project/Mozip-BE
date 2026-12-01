@@ -22,7 +22,9 @@ public interface AuthControllerApi {
 		휴대폰 번호와 비밀번호로 가입합니다. 가입 후 로그인 API를 따로 호출해야 합니다.
 		가입 전에 school 뮤테이션 `requestSchoolEmailVerification`으로 학교 메일 인증번호를 받고 `verifySchoolEmail`로
 		코드 확인까지 끝내야 합니다. 그 메일을 `schoolEmail`로 보내면 가입이 끝납니다(확인 후 10분 안에 가입해야 함,
-		지나면 SCHOOL_400 EMAIL_NOT_VERIFIED).""")
+		지나면 SCHOOL_400 EMAIL_NOT_VERIFIED).
+		`profileImageUrl`은 선택이며, `POST /api/files/presigned-url/signup-profile-image`(로그인 불필요)로 발급받은
+		fileKey여야 합니다. 다른 purpose의 fileKey를 보내면 COMMON_400.""")
 	@SecurityRequirements
 	@ApiErrorCodes({"COMMON_400", "USER_001", "SCHOOL_400"})
 	ApiResponse<SignupResponse> signup(SignupRequest request);

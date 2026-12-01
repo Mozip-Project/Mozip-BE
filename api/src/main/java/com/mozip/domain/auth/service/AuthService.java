@@ -18,6 +18,7 @@ import com.mozip.domain.auth.exception.AuthErrorCode;
 import com.mozip.domain.auth.exception.RefreshTokenConsumedException;
 import com.mozip.domain.auth.exception.TokenErrorCode;
 import com.mozip.domain.auth.repository.RefreshTokenRepository;
+import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.service.SchoolVerificationService;
 import com.mozip.domain.user.entity.User;
@@ -75,7 +76,7 @@ public class AuthService {
 		phoneVerificationService.verifyForSignup(request.phone());
 		School school = schoolVerificationService.verifyForSignup(request.schoolEmail());
 		User user = User.create(request.phone(), passwordEncoder.encode(request.password()), request.name(),
-			request.marketingAgreed(), LocalDateTime.now(clock));
+			request.marketingAgreed(), LocalDateTime.now(clock), validateProfileImageUrl(request.profileImageUrl()));
 		try {
 			// 동시 가입으로 unique 제약 위반 시 DUPLICATE_PHONE 응답
 			userRepository.saveAndFlush(user);
@@ -185,6 +186,17 @@ public class AuthService {
 			}
 			// 만료, 위조 등은 쿠키 삭제만 진행
 		}
+	}
+
+	// null/빈 문자열이면 사진 없이 가입(null). 다른 purpose의 fileKey 재사용은 막음(UserService.resolveProfileImageUrl과 같은 방식)
+	private String validateProfileImageUrl(String profileImageUrl) {
+		if (profileImageUrl == null || profileImageUrl.isBlank()) {
+			return null;
+		}
+		if (!profileImageUrl.startsWith(FilePurpose.PROFILE_IMAGE.keyPrefix() + "/")) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("profileImageUrl", profileImageUrl);
+		}
+		return profileImageUrl;
 	}
 
 	private AuthTokens issueTokens(User user) {

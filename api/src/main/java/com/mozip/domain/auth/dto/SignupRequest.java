@@ -39,7 +39,11 @@ public record SignupRequest(
 		example = "student@sookmyung.ac.kr")
 	@NotBlank
 	@Email(message = "학교 메일 형식이 올바르지 않습니다.")
-	String schoolEmail
+	String schoolEmail,
+
+	@Schema(description = "프로필 사진 (선택). 파일 업로드 URL 발급(POST /api/files/presigned-url/signup-profile-image)으로 받은 fileKey",
+		example = "profile-image/2026/01/uuid.png")
+	String profileImageUrl
 
 ) {
 }
