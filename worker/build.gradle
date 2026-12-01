@@ -11,6 +11,8 @@ dependencies {
 	// SesMailSender가 쓰는 SES 클라이언트. api와 공유할 타입이 아니라 worker에만 선언 (common의 S3 BOM과 버전 맞춤)
 	implementation platform('software.amazon.awssdk:bom:2.29.52')
 	implementation 'software.amazon.awssdk:sesv2'
+	// SolapiSmsSender가 쓰는 SOLAPI SDK. api와 공유할 타입이 아니라 worker에만 선언
+	implementation 'com.solapi:sdk:1.2.0'
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 }

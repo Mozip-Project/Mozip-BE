@@ -41,6 +41,7 @@ public class AuthService {
 	private final UserRepository userRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final SchoolVerificationService schoolVerificationService;
+	private final PhoneVerificationService phoneVerificationService;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtProvider jwtProvider;
 	private final JwtProperties jwtProperties;
@@ -51,11 +52,12 @@ public class AuthService {
 	private final String dummyPasswordHash;
 
 	public AuthService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository,
-		SchoolVerificationService schoolVerificationService, PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
-		JwtProperties jwtProperties, Clock clock) {
+		SchoolVerificationService schoolVerificationService, PhoneVerificationService phoneVerificationService,
+		PasswordEncoder passwordEncoder, JwtProvider jwtProvider, JwtProperties jwtProperties, Clock clock) {
 		this.userRepository = userRepository;
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.schoolVerificationService = schoolVerificationService;
+		this.phoneVerificationService = phoneVerificationService;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtProvider = jwtProvider;
 		this.jwtProperties = jwtProperties;
@@ -63,13 +65,14 @@ public class AuthService {
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
 	}
 
-	// verifySchoolEmail로 미리 코드 확인을 끝낸 메일이어야 가입할 수 있음(확인 후 10분 안).
+	// verifyPhone, verifySchoolEmail로 미리 코드 확인을 끝낸 번호/메일이어야 가입할 수 있음(확인 후 10분 안).
 	// 확인 여부는 중복 번호 체크 뒤에 봐서, 번호가 중복이면 confirmed 표시를 쓰지 않고 남겨 둠
 	@Transactional
 	public SignupResponse signup(SignupRequest request) {
 		if (userRepository.existsByPhone(request.phone())) {
 			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE);
 		}
+		phoneVerificationService.verifyForSignup(request.phone());
 		School school = schoolVerificationService.verifyForSignup(request.schoolEmail());
 		User user = User.create(request.phone(), passwordEncoder.encode(request.password()), request.name(),
 			request.marketingAgreed(), LocalDateTime.now(clock));
@@ -80,6 +83,7 @@ public class AuthService {
 			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE);
 		}
 		schoolVerificationService.completeSignupVerification(user, school, request.schoolEmail());
+		phoneVerificationService.completeSignupVerification(request.phone());
 		return new SignupResponse(user.getId());
 	}
 

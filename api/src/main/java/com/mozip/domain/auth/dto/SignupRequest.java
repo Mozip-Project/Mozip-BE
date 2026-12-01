@@ -9,7 +9,8 @@ import jakarta.validation.constraints.Size;
 
 public record SignupRequest(
 
-	@Schema(description = "휴대폰 번호 (숫자만)", example = "01012345678")
+	@Schema(description = "휴대폰 번호 (숫자만). verifyPhone으로 인증번호 확인까지 끝낸 그 번호여야 함(10분 안에 가입해야 함)",
+		example = "01012345678")
 	@NotBlank
 	@Pattern(regexp = "^01[016789]\\d{7,8}$", message = "휴대폰 번호 형식이 올바르지 않습니다.")
 	String phone,

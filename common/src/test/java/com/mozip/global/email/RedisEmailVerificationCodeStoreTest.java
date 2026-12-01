@@ -7,6 +7,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -93,6 +95,18 @@ class RedisEmailVerificationCodeStoreTest {
 		when(redisTemplate.hasKey("school:verify:cooldown:a@b.com")).thenReturn(false);
 
 		assertThat(schoolStore.isOnCooldown("a@b.com")).isFalse();
+	}
+
+	@Test
+	@DisplayName("codeTtl을 따로 받는 생성자로 만들면 그 값으로 저장한다 (휴대폰 인증처럼 기본 5분과 다른 유효 시간이 필요한 도메인용)")
+	void customCodeTtlIsUsedInsteadOfDefault() {
+		when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+		RedisEmailVerificationCodeStore phoneStore =
+			new RedisEmailVerificationCodeStore(redisTemplate, "phone", Duration.ofMinutes(3));
+
+		phoneStore.saveCode("01012345678", "123456");
+
+		verify(valueOperations).set("phone:verify:code:01012345678", "123456", Duration.ofMinutes(3));
 	}
 
 }

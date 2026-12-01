@@ -41,7 +41,7 @@ class AuthServiceTest {
 	private final JwtProvider jwtProvider = mock(JwtProvider.class);
 	private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
 	private final AuthService authService = new AuthService(userRepository, refreshTokenRepository,
-		mock(SchoolVerificationService.class), passwordEncoder, jwtProvider,
+		mock(SchoolVerificationService.class), mock(PhoneVerificationService.class), passwordEncoder, jwtProvider,
 		new JwtProperties("secret", Duration.ofMinutes(30), Duration.ofDays(14)), Clock.systemDefaultZone());
 
 	private User user;
