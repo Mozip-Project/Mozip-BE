@@ -16,8 +16,8 @@ public class PhoneVerificationCodeRepository implements EmailVerificationCodeSto
 
 	private static final String NAMESPACE = "phone";
 
-	// 학교/단체 인증(기본 5분)과 달리 휴대폰 인증은 3분으로 더 짧게 둠(기획 결정)
-	public static final Duration CODE_TTL = Duration.ofMinutes(3);
+	// 학교/단체 인증과 같은 기본값(5분)으로 변경. 휴대폰 인증만 따로 바꿀 수 있게 상수로 명시해 둠(기획 결정)
+	public static final Duration CODE_TTL = Duration.ofMinutes(5);
 	public static final Duration REQUEST_COOLDOWN = RedisEmailVerificationCodeStore.REQUEST_COOLDOWN;
 	public static final Duration CONFIRMED_TTL = RedisEmailVerificationCodeStore.CONFIRMED_TTL;
 	public static final int MAX_ATTEMPTS = RedisEmailVerificationCodeStore.MAX_ATTEMPTS;

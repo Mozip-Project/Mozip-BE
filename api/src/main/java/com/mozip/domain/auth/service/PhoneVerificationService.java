@@ -101,7 +101,7 @@ public class PhoneVerificationService {
 	}
 
 	private static String smsText(String code) {
-		return "[모집] 인증번호 [%s]를 입력해주세요. (3분 안에 입력해주세요)".formatted(code);
+		return "[모집] 인증번호 [%s]를 입력해주세요. (5분 안에 입력해주세요)".formatted(code);
 	}
 
 }

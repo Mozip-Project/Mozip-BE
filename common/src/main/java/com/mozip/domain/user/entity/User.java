@@ -168,6 +168,11 @@ public class User extends BaseEntity {
 		this.password = encodedPassword;
 	}
 
+	// 로그인 ID도 이 값으로 바뀜. verifyPhoneChange로 인증을 끝낸 번호여야 함
+	public void changePhone(String phone) {
+		this.phone = phone;
+	}
+
 	public void withdraw() {
 		this.status = UserStatus.WITHDRAWN;
 	}

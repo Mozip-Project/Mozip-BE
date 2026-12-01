@@ -1,8 +1,10 @@
 package com.mozip.domain.user.service;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,11 +20,13 @@ import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.posting.repository.ScrapRepository;
+import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.dto.Me;
 import com.mozip.domain.user.dto.NotificationSettings;
 import com.mozip.domain.user.dto.UpdateProfileInput;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.exception.UserErrorCode;
+import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
@@ -34,12 +38,16 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class UserService {
 
+	private static final SecureRandom RANDOM = new SecureRandom();
+
 	private final UserRepository userRepository;
 	private final MemberRepository memberRepository;
 	private final ApplicationRepository applicationRepository;
 	private final AnswerRepository answerRepository;
 	private final ScrapRepository scrapRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
+	private final PhoneVerificationCodeRepository phoneVerificationCodeRepository;
+	private final SmsTaskPublisher smsTaskPublisher;
 
 	public Me me(Long userId) {
 		return toMe(findUser(userId));
@@ -85,6 +93,64 @@ public class UserService {
 
 		user.withdraw();
 		refreshTokenRepository.deleteAllByUserId(userId);
+	}
+
+	// 로그인 필요. 이미 다른 회원이 쓰는 번호면 USER_001, 60초 안에 다시 요청하면 USER_429
+	@Transactional
+	public boolean requestPhoneChange(Long userId, String newPhone) {
+		findUser(userId);
+		if (userRepository.existsByPhone(newPhone)) {
+			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE).addContext("phone", newPhone);
+		}
+		if (phoneVerificationCodeRepository.isOnCooldown(newPhone)) {
+			throw new BusinessException(UserErrorCode.TOO_MANY_REQUESTS).addContext("phone", newPhone);
+		}
+
+		String code = generatePhoneChangeCode();
+		phoneVerificationCodeRepository.markRequested(newPhone);
+		phoneVerificationCodeRepository.saveCode(newPhone, code);
+		try {
+			smsTaskPublisher.publishPhoneVerificationSms(newPhone, phoneChangeSmsText(code));
+		} catch (RuntimeException e) {
+			// worker로 작업을 넘기지 못함. 다시 요청해야 하므로 방금 저장한 인증번호는 지움
+			phoneVerificationCodeRepository.deleteCode(newPhone);
+			throw e;
+		}
+		return true;
+	}
+
+	// 코드 불일치/만료는 에러 없이 false만 반환함(틀린 코드 기록 같은 부수효과는 남음).
+	// 성공하면 phone을 바꾸고 다른 기기 로그인을 모두 끊음(로그인 ID가 바뀌므로 재로그인 필요)
+	@Transactional
+	public boolean verifyPhoneChange(Long userId, String newPhone, String code) {
+		String savedCode = phoneVerificationCodeRepository.findCode(newPhone).orElse(null);
+		if (savedCode == null) {
+			return false;
+		}
+		if (!savedCode.equals(code)) {
+			phoneVerificationCodeRepository.recordWrongAttempt(newPhone);
+			return false;
+		}
+		phoneVerificationCodeRepository.deleteCode(newPhone);
+
+		User user = findUser(userId);
+		user.changePhone(newPhone);
+		try {
+			// 요청과 확인 사이에 그 번호로 다른 회원이 가입하거나 번호를 바꿨으면 unique 제약 위반
+			userRepository.saveAndFlush(user);
+		} catch (DataIntegrityViolationException e) {
+			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE).addContext("phone", newPhone);
+		}
+		refreshTokenRepository.deleteAllByUserId(userId);
+		return true;
+	}
+
+	private static String generatePhoneChangeCode() {
+		return "%06d".formatted(RANDOM.nextInt(1_000_000));
+	}
+
+	private static String phoneChangeSmsText(String code) {
+		return "[모집] 인증번호 [%s]를 입력해주세요. (5분 안에 입력해주세요)".formatted(code);
 	}
 
 	// JWT 필터는 DB를 안 보고 토큰 claim만으로 인증하므로, 토큰 발급 이후 상태가 바뀐 회원(잠김/탈퇴)을

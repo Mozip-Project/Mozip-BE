@@ -34,11 +34,11 @@
 
 | 코드 | HTTP | 상수 | 언제 |
 |---|---|---|---|
-| `USER_001` | 409 | `DUPLICATE_PHONE` | 이미 가입된 휴대폰 번호 (`requestPhoneVerification`에서도 사용, #143) |
+| `USER_001` | 409 | `DUPLICATE_PHONE` | 이미 가입된 휴대폰 번호 (`requestPhoneVerification`에서도 사용, #143. `requestPhoneChange`/`verifyPhoneChange`에서 이미 다른 회원이 쓰는 번호일 때도 사용, #146) |
 | `USER_404` | 404 | `NOT_FOUND` | 회원 없음 (알림 설정 변경 시 사용, #48) |
 | `USER_403` | 403 | `PHONE_NOT_VERIFIED` | `/auth/signup`에서 이 번호를 `verifyPhone`으로 확인한 적 없거나 확인 후 10분이 지남 (#143) |
 | `USER_409` | 409 | `REPRESENTATIVE_ORGANIZATION_REMAINS` | `withdraw` 호출 시 대표자로 있는 단체가 남아 있음 (#142) |
-| `USER_429` | 429 | `TOO_MANY_REQUESTS` | `requestPhoneVerification`을 60초 안에 다시 요청 (#143) |
+| `USER_429` | 429 | `TOO_MANY_REQUESTS` | `requestPhoneVerification`을 60초 안에 다시 요청 (#143). `requestPhoneChange`도 같은 코드 사용 (#146) |
 
 ## 파일 (`FileErrorCode`)
 
