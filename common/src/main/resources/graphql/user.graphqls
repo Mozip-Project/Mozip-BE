@@ -117,6 +117,10 @@ type Me {
     lastRole: Role!
     "학교 인증 승인 시 채움, null = 미인증 (공고 열람만 가능)"
     school: School
+    profileImageUrl: String
+    department: String
+    grade: Int
+    contactEmail: String
     marketingAgreed: Boolean!
     termsAgreedAt: DateTime!
     "운영진으로 소속된 단체 목록 (단체 전환 선택 UI에 사용)"
@@ -125,6 +129,25 @@ type Me {
     memberships: [Member!]!
     notificationSettings: NotificationSettings!
     createdAt: DateTime!
+}
+
+"""
+마이페이지 프로필 수정 입력. null인 필드는 바꾸지 않음.
+profileImageUrl/department/contactEmail은 빈 문자열을 보내면 값을 지움(profileImageUrl이 빈 문자열이면 기본 아바타로 초기화)
+"""
+input UpdateProfileInput {
+    name: String
+    "파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=PROFILE_IMAGE)으로 받은 fileKey"
+    profileImageUrl: String
+    department: String
+    grade: Int
+    contactEmail: String
+}
+
+input ChangePasswordInput {
+    currentPassword: String!
+    "회원가입과 같은 규칙 (8~64자, 영문과 숫자 포함, 특수문자는 ASCII만 허용)"
+    newPassword: String!
 }
 
 type NotificationSettings {
@@ -167,4 +190,14 @@ extend type Mutation {
     그 외 코드 불일치/만료/모르는 메일 도메인은 에러 없이 false로만 응답함
     """
     verifySchoolEmail(email: String!, code: String!): Boolean! @public
+    "마이페이지 프로필 수정. 제출된 지원서의 profileSnapshot(제출 시점 스냅샷)은 영향 없음"
+    updateProfile(input: UpdateProfileInput!): Me!
+    "비밀번호 변경. 현재 비밀번호가 다르면 AUTH_001. 성공하면 이 회원의 다른 기기 로그인을 모두 끊음(refresh token 전체 폐기)"
+    changePassword(input: ChangePasswordInput!): Boolean!
+    """
+    회원 탈퇴. 대표자로 있는 단체가 남아 있으면 USER_409.
+    제출 전 지원서는 삭제하고, 제출된 지원서는 평가 기록 보존을 위해 남기되 취소된 것으로 표시, 스크랩 삭제, 운영진 소속 해제 후
+    상태를 WITHDRAWN으로 바꿈. refresh token도 전체 폐기하지만 쿠키 삭제는 프론트가 /auth/logout을 호출해야 함
+    """
+    withdraw: Boolean!
 }

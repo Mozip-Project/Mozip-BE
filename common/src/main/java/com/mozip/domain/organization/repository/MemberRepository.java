@@ -43,6 +43,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
 	boolean existsByUserIdAndLeftAtIsNull(Long userId);
 
+	// withdraw 호출 시 탈퇴 가능 여부 검사 (대표자로 있는 단체가 남아 있으면 USER_409)
+	boolean existsByUserIdAndRoleAndLeftAtIsNull(Long userId, MemberRole role);
+
 	// 단체와 회원을 함께 조회
 	@Query("select m from Member m join fetch m.organization join fetch m.user where m.id = :id and m.leftAt is null")
 	Optional<Member> findActiveWithOrganizationAndUserById(@Param("id") Long id);

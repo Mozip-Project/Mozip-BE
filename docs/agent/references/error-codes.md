@@ -36,6 +36,7 @@
 |---|---|---|---|
 | `USER_001` | 409 | `DUPLICATE_PHONE` | 이미 가입된 휴대폰 번호 |
 | `USER_404` | 404 | `NOT_FOUND` | 회원 없음 (알림 설정 변경 시 사용, #48) |
+| `USER_409` | 409 | `REPRESENTATIVE_ORGANIZATION_REMAINS` | `withdraw` 호출 시 대표자로 있는 단체가 남아 있음 (#142) |
 
 ## 파일 (`FileErrorCode`)
 

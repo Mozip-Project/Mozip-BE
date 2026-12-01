@@ -75,6 +75,9 @@ public class Application extends BaseEntity {
 	@Column(columnDefinition = "timestamp[]")
 	private List<LocalDateTime> availableTimes;
 
+	// 회원 탈퇴로 취소됨, null = 취소 안 됨. 제출된 지원서는 평가 기록(profileSnapshot 등)을 지우지 않고 이 값만 채움
+	private LocalDateTime withdrawnAt;
+
 	private Application(Posting posting, Position position, User user) {
 		this.posting = posting;
 		this.position = position;
@@ -137,6 +140,11 @@ public class Application extends BaseEntity {
 
 	public boolean isOwnedBy(Long userId) {
 		return user.getId().equals(userId);
+	}
+
+	// 회원 탈퇴 시 호출(UserService.withdraw). 제출된 지원서만 대상이라 docResult/finalResult/profileSnapshot은 그대로 둠
+	public void withdraw(LocalDateTime now) {
+		this.withdrawnAt = now;
 	}
 
 }

@@ -9,6 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mozip.domain.auth.dto.ChangePasswordInput;
 import com.mozip.domain.auth.dto.LoginRequest;
 import com.mozip.domain.auth.dto.LoginResponse;
 import com.mozip.domain.auth.dto.SignupRequest;
@@ -98,6 +99,21 @@ public class AuthService {
 	// access token 만료 시간, 쿠키 Max-Age와 같은 값
 	public long accessTokenExpiresIn() {
 		return jwtProperties.accessTokenExpiration().toSeconds();
+	}
+
+	// 현재 비밀번호가 다르면 로그인과 같은 코드(AUTH_001)로 응답. 성공하면 다른 기기 로그인을 모두 끊어 재로그인하게 함
+	@Transactional
+	public void changePassword(Long userId, ChangePasswordInput input) {
+		User user = userRepository.findById(userId)
+			.orElseThrow(() -> new BusinessException(UserErrorCode.NOT_FOUND).addContext("userId", userId));
+		if (!user.isActive()) {
+			throw new BusinessException(AuthErrorCode.INACTIVE_USER).addContext("userId", userId);
+		}
+		if (!passwordEncoder.matches(input.currentPassword(), user.getPassword())) {
+			throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS);
+		}
+		user.changePassword(passwordEncoder.encode(input.newPassword()));
+		refreshTokenRepository.deleteAllByUserId(userId);
 	}
 
 	// 사용한 리프레시 토큰은 폐기 후 새로 발급 (RTR)

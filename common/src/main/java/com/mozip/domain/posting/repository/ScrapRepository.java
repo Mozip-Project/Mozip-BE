@@ -48,4 +48,7 @@ public interface ScrapRepository extends JpaRepository<Scrap, Long> {
 	// 공고 삭제 시 같이 지움 (PostingService.delete). FK(fk_scraps_posting_id)만 있고 cascade는 없음
 	void deleteAllByPosting(Posting posting);
 
+	// 회원 탈퇴 시 같이 지움 (UserService.withdraw)
+	void deleteAllByUser(User user);
+
 }
