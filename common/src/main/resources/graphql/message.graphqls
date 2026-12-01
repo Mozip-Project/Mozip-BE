@@ -13,6 +13,13 @@ enum MessageTarget {
     FAIL
 }
 
+"공지 모달의 받는 사람 선택. 값은 MessageTarget과 같음"
+enum NoticeRecipientType {
+    ALL
+    PASS
+    FAIL
+}
+
 enum MessageStatus {
     DRAFT
     "발송 시작. PENDING인 전달 내역이 남아 있음"
@@ -44,7 +51,7 @@ type Message {
     type: MessageType!
     target: MessageTarget!
     subject: String!
-    "{이름} {포지션} {면접 기간} {활동 기간} 변수는 발송 시 지원자별로 치환"
+    "{이름} {포지션} {면접 기간} {활동 기간} {공고명} 변수는 발송 시 지원자별로 치환"
     body: String!
     "DRAFT -> SENDING -> SENT"
     status: MessageStatus!
@@ -151,4 +158,17 @@ extend type Mutation {
     NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고)
     """
     sendMessages(postingId: ID!, type: MessageType!, targets: [MessageTarget!]!): ResultMessages!
+    """
+    지원자 공지 발송 (운영진). 초안 저장 없이 이 호출 하나로 Message(type: NOTICE)를 만들고 바로 발송을 시작함.
+    같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). recipientType은 ALL(제출된 지원서 전원),
+    PASS/FAIL(공고가 FINAL_RESULT, ENDED면 최종 결과, 그 전이면 서류 결과 기준). 이메일 경고가 있는 지원자는
+    메일에서만 빠지고 MOZIP 알림은 받는 사람 전원에게 보냄. {이름} {공고명} 변수는 발송 시 지원자별로 치환.
+    공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
+    COMMON_400 reason: SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
+    MESSAGE_409 reason: POSTING_NOT_PUBLISHED(게시 전(DRAFT) 공고).
+    MESSAGE_422 reason: NO_RECIPIENTS(받는 사람 0명, 결과가 아직 없는 단계에서 PASS/FAIL을 부른 경우도 포함),
+    NO_SENDABLE_RECIPIENTS(받는 사람 전원 이메일 경고).
+    응답은 SENDING 상태의 Message
+    """
+    sendNotice(postingId: ID!, recipientType: NoticeRecipientType!, subject: String!, body: String!): Message!
 }

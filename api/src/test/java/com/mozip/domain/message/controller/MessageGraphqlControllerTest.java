@@ -96,6 +96,15 @@ class MessageGraphqlControllerTest {
 		}
 		""";
 
+	private static final String SEND_NOTICE_MUTATION = """
+		mutation($postingId: ID!, $recipientType: NoticeRecipientType!, $subject: String!, $body: String!) {
+			sendNotice(postingId: $postingId, recipientType: $recipientType, subject: $subject, body: $body) {
+				id status type target subject body sender { id } posting { id }
+				deliveries { id status email application { id } }
+			}
+		}
+		""";
+
 	@Autowired
 	private HttpGraphQlTester graphQlTester;
 
@@ -298,6 +307,54 @@ class MessageGraphqlControllerTest {
 			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
 		assertThat(jdbcTemplate.queryForObject("select count(*) from messages where posting_id = ?", Integer.class,
 			postingId)).isZero();
+	}
+
+	@Test
+	@DisplayName("로그인 없이 sendNotice를 부르면 COMMON_401이다")
+	void sendNoticeRequiresLogin() {
+		graphQlTester.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", "1")
+			.variable("recipientType", "ALL")
+			.variable("subject", "제목")
+			.variable("body", "본문")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_401"));
+	}
+
+	@Test
+	@DisplayName("운영진이 공지를 보내면 type NOTICE에 SENDING 상태의 메시지가 바로 만들어지고, 운영진이 아니면 COMMON_403이다")
+	void sendsNotice() {
+		User operator = saveUser("운영진");
+		preparePosting(operator);
+		Application recipient = submitApplication("지원자", "PENDING", "notice@gmail.com");
+		HttpGraphQlTester asOperator = asUser(operator);
+
+		GraphQlTester.Response response = asOperator.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", postingId)
+			.variable("recipientType", "ALL")
+			.variable("subject", "공지 제목")
+			.variable("body", "공지 본문")
+			.execute();
+
+		response.path("sendNotice.type").entity(String.class).isEqualTo("NOTICE");
+		response.path("sendNotice.target").entity(String.class).isEqualTo("ALL");
+		response.path("sendNotice.status").entity(String.class).isEqualTo("SENDING");
+		response.path("sendNotice.sender.id").entity(String.class).isEqualTo(operator.getId().toString());
+		response.path("sendNotice.posting.id").entity(String.class).isEqualTo(postingId.toString());
+		response.path("sendNotice.deliveries[0].application.id").entity(String.class)
+			.isEqualTo(recipient.getId().toString());
+		response.path("sendNotice.deliveries[0].status").entity(String.class).isEqualTo("PENDING");
+
+		HttpGraphQlTester asOutsider = asUser(saveUser("외부인"));
+		asOutsider.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", postingId)
+			.variable("recipientType", "ALL")
+			.variable("subject", "제목")
+			.variable("body", "본문")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
 	}
 
 	private void assertSending(GraphQlTester.Response response, String root, String messageId, Application pass,

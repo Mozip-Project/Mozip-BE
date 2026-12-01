@@ -37,6 +37,7 @@
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
 | `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
+| `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 임시 구현 `TemporaryMessageNotifier` (#105). 로그만 남김. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함). `notifyResult`와 같이 `NotificationService`를 부르는 구현으로 교체할 차례 |
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
