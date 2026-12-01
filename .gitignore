@@ -63,3 +63,6 @@ local/
 ### k8s secret
 /k8s/overlays/*/secret*.yaml
 !/k8s/overlays/*/*.example.yaml
+
+/k8s/infra/monitoring/secret*.yaml
+!/k8s/infra/monitoring/*.example.yaml

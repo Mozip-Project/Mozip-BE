@@ -1,0 +1,86 @@
+# grafana-community/grafana 14.7.0 (Grafana 13.3.2)
+replicas: 1
+rbac:
+  create: false
+deploymentStrategy:
+  type: Recreate
+nodeSelector:
+  kubernetes.io/hostname: k8s-worker
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+persistence:
+  enabled: true
+  existingClaim: grafana
+initChownData:
+  enabled: false
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+ingress:
+  enabled: true
+  ingressClassName: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - grafana.mo-zip.com
+  tls:
+    - secretName: grafana-tls
+      hosts:
+        - grafana.mo-zip.com
+grafana.ini:
+  server:
+    root_url: https://grafana.mo-zip.com
+  users:
+    allow_sign_up: false
+    auto_assign_org_role: Viewer
+  auth.anonymous:
+    enabled: false
+  security:
+    cookie_secure: true
+    cookie_samesite: lax
+    disable_gravatar: true
+  analytics:
+    reporting_enabled: false
+    check_for_updates: false
+  log:
+    mode: console
+    level: warn
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.monitoring.svc.cluster.local:3100
+        isDefault: true
+        editable: false
+        jsonData:
+          maxLines: 1000
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: mozip
+        orgId: 1
+        folder: Mozip
+        type: file
+        disableDeletion: true
+        editable: false
+        options:
+          path: /var/lib/grafana/dashboards/mozip
+dashboardsConfigMaps:
+  mozip: mozip-monitoring-dashboard
+extraConfigmapMounts:
+  - name: alert-rules
+    mountPath: /etc/grafana/provisioning/alerting/rules.yaml
+    subPath: rules.yaml
+    configMap: mozip-monitoring-alerts
+    readOnly: true

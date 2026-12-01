@@ -1,0 +1,77 @@
+# grafana-community/loki 21.6.4 (Loki 3.7.11)
+deploymentMode: Monolithic
+rbac:
+  namespaced: true
+serviceAccount:
+  automountServiceAccountToken: false
+sidecar:
+  rules:
+    enabled: false
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  compactor:
+    working_directory: /var/loki/compactor
+    retention_enabled: true
+    delete_request_store: filesystem
+    retention_delete_delay: 2h
+    retention_delete_worker_count: 10
+  limits_config:
+    retention_period: 168h
+    ingestion_rate_mb: 4
+    ingestion_burst_size_mb: 8
+    max_query_parallelism: 2
+    max_query_series: 500
+    query_timeout: 60s
+  querier:
+    max_concurrent: 2
+  analytics:
+    reporting_enabled: false
+singleBinary:
+  replicas: 1
+  nodeSelector:
+    kubernetes.io/hostname: k8s-worker
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    enabled: true
+    enableStatefulSetAutoDeletePVC: false
+    size: 20Gi
+    storageClass: monitoring-local
+    selector:
+      matchLabels:
+        monitoring-volume: loki
+  sidecar: false
+gateway:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
