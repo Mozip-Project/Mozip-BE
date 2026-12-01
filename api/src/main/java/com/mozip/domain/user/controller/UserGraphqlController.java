@@ -56,6 +56,17 @@ public class UserGraphqlController {
 		return true;
 	}
 
+	@MutationMapping
+	public boolean requestPhoneChange(@Argument String newPhone, @AuthenticationPrincipal AuthUser authUser) {
+		return userService.requestPhoneChange(authUser.userId(), newPhone);
+	}
+
+	@MutationMapping
+	public boolean verifyPhoneChange(@Argument String newPhone, @Argument String code,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return userService.verifyPhoneChange(authUser.userId(), newPhone, code);
+	}
+
 	// 소속 단체 드롭다운 항목, 단체와 팀을 함께 조회
 	@SchemaMapping(typeName = "Me")
 	public List<Member> memberships(Me me) {

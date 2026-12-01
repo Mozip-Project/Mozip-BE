@@ -12,6 +12,7 @@ import org.springframework.boot.graphql.test.autoconfigure.tester.AutoConfigureH
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
 
 import com.mozip.TestcontainersConfiguration;
@@ -36,6 +37,9 @@ class UserGraphqlControllerTest {
 
 	@Autowired
 	private JwtProvider jwtProvider;
+
+	@Autowired
+	private StringRedisTemplate redisTemplate;
 
 	@Test
 	@DisplayName("로그인 없이 updateProfile을 부르면 COMMON_401이다")
@@ -93,6 +97,75 @@ class UserGraphqlControllerTest {
 			.execute()
 			.errors()
 			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "AUTH_005"));
+	}
+
+	@Test
+	@DisplayName("로그인 없이 requestPhoneChange/verifyPhoneChange를 부르면 COMMON_401이다")
+	void phoneChangeRequiresLogin() {
+		graphQlTester.document("""
+			mutation { requestPhoneChange(newPhone: "01099999999") }
+			""")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_401"));
+
+		graphQlTester.document("""
+			mutation { verifyPhoneChange(newPhone: "01099999999", code: "123456") }
+			""")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_401"));
+	}
+
+	@Test
+	@DisplayName("requestPhoneChange로 받은 인증번호로 verifyPhoneChange를 호출하면 phone이 바뀐다")
+	void verifyPhoneChangeUpdatesPhone() {
+		User user = createUser();
+		String newPhone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+		HttpGraphQlTester asUser = asUser(user);
+
+		asUser.document("mutation($newPhone: String!) { requestPhoneChange(newPhone: $newPhone) }")
+			.variable("newPhone", newPhone)
+			.execute()
+			.path("requestPhoneChange").entity(Boolean.class).isEqualTo(true);
+		String code = redisTemplate.opsForValue().get("phone:verify:code:" + newPhone);
+
+		asUser.document("""
+			mutation($newPhone: String!, $code: String!) {
+				verifyPhoneChange(newPhone: $newPhone, code: $code)
+			}
+			""")
+			.variable("newPhone", newPhone)
+			.variable("code", code)
+			.execute()
+			.path("verifyPhoneChange").entity(Boolean.class).isEqualTo(true);
+
+		User updated = userRepository.findById(user.getId()).orElseThrow();
+		assertThat(updated.getPhone()).isEqualTo(newPhone);
+	}
+
+	@Test
+	@DisplayName("verifyPhoneChange는 인증번호가 틀리면 에러 없이 false를 반환하고 phone을 바꾸지 않는다")
+	void verifyPhoneChangeReturnsFalseForWrongCode() {
+		User user = createUser();
+		String newPhone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+		HttpGraphQlTester asUser = asUser(user);
+
+		asUser.document("mutation($newPhone: String!) { requestPhoneChange(newPhone: $newPhone) }")
+			.variable("newPhone", newPhone)
+			.execute();
+
+		asUser.document("""
+			mutation($newPhone: String!) {
+				verifyPhoneChange(newPhone: $newPhone, code: "000000")
+			}
+			""")
+			.variable("newPhone", newPhone)
+			.execute()
+			.path("verifyPhoneChange").entity(Boolean.class).isEqualTo(false);
+
+		User unchanged = userRepository.findById(user.getId()).orElseThrow();
+		assertThat(unchanged.getPhone()).isEqualTo(user.getPhone());
 	}
 
 	private User createUser() {

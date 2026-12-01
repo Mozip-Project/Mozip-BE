@@ -2,6 +2,9 @@ package com.mozip.domain.user.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,6 +16,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.mozip.domain.application.entity.Application;
@@ -29,11 +33,13 @@ import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.repository.ScrapRepository;
+import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.dto.Me;
 import com.mozip.domain.user.dto.UpdateProfileInput;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.entity.UserStatus;
 import com.mozip.domain.user.exception.UserErrorCode;
+import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
@@ -46,8 +52,12 @@ class UserServiceTest {
 	private final AnswerRepository answerRepository = mock(AnswerRepository.class);
 	private final ScrapRepository scrapRepository = mock(ScrapRepository.class);
 	private final RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
+	private final PhoneVerificationCodeRepository phoneVerificationCodeRepository = mock(
+		PhoneVerificationCodeRepository.class);
+	private final SmsTaskPublisher smsTaskPublisher = mock(SmsTaskPublisher.class);
 	private final UserService userService = new UserService(userRepository, memberRepository, applicationRepository,
-		answerRepository, scrapRepository, refreshTokenRepository);
+		answerRepository, scrapRepository, refreshTokenRepository, phoneVerificationCodeRepository,
+		smsTaskPublisher);
 
 	private User user;
 
@@ -188,6 +198,92 @@ class UserServiceTest {
 		assertThat(member.getLeftAt()).isNotNull();
 		assertThat(user.getStatus()).isEqualTo(UserStatus.WITHDRAWN);
 		verify(refreshTokenRepository).deleteAllByUserId(1L);
+	}
+
+	@Test
+	@DisplayName("requestPhoneChange는 이미 다른 회원이 쓰는 번호면 USER_001을 던진다")
+	void requestPhoneChangeRejectsDuplicatePhone() {
+		when(userRepository.existsByPhone("01099999999")).thenReturn(true);
+
+		assertThatThrownBy(() -> userService.requestPhoneChange(1L, "01099999999"))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(UserErrorCode.DUPLICATE_PHONE);
+	}
+
+	@Test
+	@DisplayName("requestPhoneChange는 60초 안에 다시 요청하면 USER_429를 던진다")
+	void requestPhoneChangeRejectsCooldown() {
+		when(phoneVerificationCodeRepository.isOnCooldown("01099999999")).thenReturn(true);
+
+		assertThatThrownBy(() -> userService.requestPhoneChange(1L, "01099999999"))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(UserErrorCode.TOO_MANY_REQUESTS);
+	}
+
+	@Test
+	@DisplayName("requestPhoneChange는 인증번호를 저장하고 SMS 발송을 요청한다")
+	void requestPhoneChangeSendsSms() {
+		boolean result = userService.requestPhoneChange(1L, "01099999999");
+
+		assertThat(result).isTrue();
+		verify(phoneVerificationCodeRepository).markRequested("01099999999");
+		verify(phoneVerificationCodeRepository).saveCode(eq("01099999999"), any());
+		verify(smsTaskPublisher).publishPhoneVerificationSms(eq("01099999999"), any());
+	}
+
+	@Test
+	@DisplayName("requestPhoneChange는 SMS 발송 작업을 못 올리면 저장한 인증번호를 지우고 예외를 다시 던진다")
+	void requestPhoneChangeDeletesCodeWhenSmsPublishFails() {
+		doThrow(new RuntimeException("worker 연결 실패")).when(smsTaskPublisher)
+			.publishPhoneVerificationSms(eq("01099999999"), any());
+
+		assertThatThrownBy(() -> userService.requestPhoneChange(1L, "01099999999"))
+			.isInstanceOf(RuntimeException.class);
+		verify(phoneVerificationCodeRepository).deleteCode("01099999999");
+	}
+
+	@Test
+	@DisplayName("verifyPhoneChange는 요청한 적 없는 번호를 확인하면 에러 없이 false를 반환한다")
+	void verifyPhoneChangeReturnsFalseWithoutRequesting() {
+		when(phoneVerificationCodeRepository.findCode("01099999999")).thenReturn(Optional.empty());
+
+		assertThat(userService.verifyPhoneChange(1L, "01099999999", "123456")).isFalse();
+	}
+
+	@Test
+	@DisplayName("verifyPhoneChange는 인증번호가 틀리면 에러 없이 false를 반환하고 틀린 횟수를 기록한다")
+	void verifyPhoneChangeReturnsFalseForWrongCode() {
+		when(phoneVerificationCodeRepository.findCode("01099999999")).thenReturn(Optional.of("111111"));
+
+		assertThat(userService.verifyPhoneChange(1L, "01099999999", "000000")).isFalse();
+		verify(phoneVerificationCodeRepository).recordWrongAttempt("01099999999");
+	}
+
+	@Test
+	@DisplayName("verifyPhoneChange는 인증번호가 맞으면 phone을 바꾸고 다른 기기 로그인을 모두 끊는다")
+	void verifyPhoneChangeSucceeds() {
+		when(phoneVerificationCodeRepository.findCode("01099999999")).thenReturn(Optional.of("111111"));
+
+		boolean result = userService.verifyPhoneChange(1L, "01099999999", "111111");
+
+		assertThat(result).isTrue();
+		assertThat(user.getPhone()).isEqualTo("01099999999");
+		verify(phoneVerificationCodeRepository).deleteCode("01099999999");
+		verify(refreshTokenRepository).deleteAllByUserId(1L);
+	}
+
+	@Test
+	@DisplayName("verifyPhoneChange는 확인 사이에 그 번호를 다른 회원이 먼저 가져갔으면 USER_001을 던진다")
+	void verifyPhoneChangeRejectsRaceConditionDuplicate() {
+		when(phoneVerificationCodeRepository.findCode("01099999999")).thenReturn(Optional.of("111111"));
+		when(userRepository.saveAndFlush(user)).thenThrow(new DataIntegrityViolationException("unique 제약 위반"));
+
+		assertThatThrownBy(() -> userService.verifyPhoneChange(1L, "01099999999", "111111"))
+			.isInstanceOf(BusinessException.class)
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(UserErrorCode.DUPLICATE_PHONE);
 	}
 
 	private Organization organization() {
