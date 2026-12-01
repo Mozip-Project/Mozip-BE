@@ -2,10 +2,12 @@ package com.mozip.domain.file.controller;
 
 import com.mozip.domain.file.dto.PresignedUrlRequest;
 import com.mozip.domain.file.dto.PresignedUrlResponse;
+import com.mozip.domain.file.dto.SignupProfileImageUrlRequest;
 import com.mozip.global.common.response.ApiResponse;
 import com.mozip.global.swagger.ApiErrorCodes;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 // Swagger 문서용 어노테이션은 Controller 대신 ControllerApi 인터페이스에 작성
@@ -18,5 +20,12 @@ public interface FileControllerApi {
 		용량, 허용 contentType 제한은 purpose별로 다릅니다.""")
 	@ApiErrorCodes({"COMMON_400", "FILE_413", "FILE_415"})
 	ApiResponse<PresignedUrlResponse> issuePresignedUrl(PresignedUrlRequest request);
+
+	@Operation(summary = "회원가입 전 프로필 사진 업로드 URL 발급", description = """
+		로그인 없이도 호출 가능. purpose를 받지 않고 PROFILE_IMAGE로 고정해 발급합니다(다른 purpose는 이 경로로 발급받을 수 없음).
+		응답의 fileKey를 회원가입(POST /auth/signup)의 profileImageUrl로 보내면 됩니다.""")
+	@SecurityRequirements
+	@ApiErrorCodes({"COMMON_400", "FILE_413", "FILE_415"})
+	ApiResponse<PresignedUrlResponse> issueSignupProfileImagePresignedUrl(SignupProfileImageUrlRequest request);
 
 }
