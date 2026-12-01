@@ -31,6 +31,7 @@ import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
+import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
@@ -662,13 +663,15 @@ class PostingServiceTest {
 	}
 
 	@Test
-	@DisplayName("organizationPostings는 운영진만 조회할 수 있고 draftStep을 포함한다")
+	@DisplayName("organizationPostings는 운영진만 조회할 수 있고 draftStep과 totalCount를 포함한다")
 	void organizationPostingsRequiresOperator() {
 		postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("단체 공고"));
 
-		List<Posting> result = postingService.findOrganizationPostings(operator.getId(), organization.getId(), null);
-		assertThat(result).hasSize(1);
-		assertThat(result.get(0).getDraftStep()).isEqualTo(1);
+		OrganizationPostings result = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
+			null);
+		assertThat(result.postings()).hasSize(1);
+		assertThat(result.postings().get(0).getDraftStep()).isEqualTo(1);
+		assertThat(result.totalCount()).isEqualTo(1);
 
 		assertThatThrownBy(
 			() -> postingService.findOrganizationPostings(other.getId(), organization.getId(), null))
@@ -800,16 +803,27 @@ class PostingServiceTest {
 	}
 
 	@Test
-	@DisplayName("organizationPostings는 status를 넘기면 그 상태의 공고만 반환한다")
+	@DisplayName("organizationPostings는 status를 넘기면 그 상태의 공고만 반환하고, totalCount도 그 개수와 같다")
 	void organizationPostingsFiltersByStatus() {
 		Posting draft = postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("드래프트"));
 		Posting published = publishablePosting("게시됨");
 		postingService.publish(operator.getId(), published.getId());
 
-		List<Posting> draftsOnly = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
-			List.of(PostingStatus.DRAFT));
+		OrganizationPostings draftsOnly = postingService.findOrganizationPostings(operator.getId(),
+			organization.getId(), List.of(PostingStatus.DRAFT));
 
-		assertThat(draftsOnly).extracting(Posting::getId).containsExactly(draft.getId());
+		assertThat(draftsOnly.postings()).extracting(Posting::getId).containsExactly(draft.getId());
+		assertThat(draftsOnly.totalCount()).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("organizationPostings는 그 status의 공고가 없으면 빈 목록과 totalCount 0을 반환한다")
+	void organizationPostingsReturnsZeroCountWhenEmpty() {
+		OrganizationPostings result = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
+			List.of(PostingStatus.RECRUITING));
+
+		assertThat(result.postings()).isEmpty();
+		assertThat(result.totalCount()).isEqualTo(0);
 	}
 
 	@Test

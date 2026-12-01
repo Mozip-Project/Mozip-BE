@@ -19,6 +19,7 @@ import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
+import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.PostingFilter;
@@ -67,8 +68,8 @@ public class PostingGraphqlController {
 	}
 
 	@QueryMapping
-	public List<Posting> organizationPostings(@Argument Long organizationId, @Argument List<PostingStatus> status,
-		@AuthenticationPrincipal AuthUser authUser) {
+	public OrganizationPostings organizationPostings(@Argument Long organizationId,
+		@Argument List<PostingStatus> status, @AuthenticationPrincipal AuthUser authUser) {
 		return postingService.findOrganizationPostings(authUser.userId(), organizationId, status);
 	}
 
