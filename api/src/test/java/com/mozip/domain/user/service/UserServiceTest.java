@@ -33,14 +33,19 @@ import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.repository.ScrapRepository;
+import com.mozip.domain.school.entity.SchoolVerification;
+import com.mozip.domain.school.entity.SchoolVerificationMethod;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.dto.Me;
 import com.mozip.domain.user.dto.UpdateProfileInput;
+import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.entity.UserStatus;
 import com.mozip.domain.user.exception.UserErrorCode;
 import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 
@@ -55,9 +60,11 @@ class UserServiceTest {
 	private final PhoneVerificationCodeRepository phoneVerificationCodeRepository = mock(
 		PhoneVerificationCodeRepository.class);
 	private final SmsTaskPublisher smsTaskPublisher = mock(SmsTaskPublisher.class);
+	private final SchoolVerificationRepository schoolVerificationRepository = mock(
+		SchoolVerificationRepository.class);
 	private final UserService userService = new UserService(userRepository, memberRepository, applicationRepository,
 		answerRepository, scrapRepository, refreshTokenRepository, phoneVerificationCodeRepository,
-		smsTaskPublisher);
+		smsTaskPublisher, schoolVerificationRepository);
 
 	private User user;
 
@@ -72,6 +79,8 @@ class UserServiceTest {
 		when(applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, ApplicationStatus.SUBMITTED))
 			.thenReturn(List.of());
 		when(memberRepository.findAllByUserIdAndLeftAtIsNull(1L)).thenReturn(List.of());
+		when(schoolVerificationRepository.findTopByUserAndMethodAndStatusOrderByCreatedAtDesc(any(), any(), any()))
+			.thenReturn(Optional.empty());
 	}
 
 	@Test
@@ -114,16 +123,36 @@ class UserServiceTest {
 	}
 
 	@Test
+	@DisplayName("schoolEmail은 학교 메일 인증(SCHOOL_EMAIL, APPROVED) 이력이 있으면 그 메일을 반환한다")
+	void meReturnsSchoolEmailWhenVerifiedByEmail() {
+		SchoolVerification verification = SchoolVerification.createApprovedEmail(user, null, "user@skku.edu");
+		when(schoolVerificationRepository.findTopByUserAndMethodAndStatusOrderByCreatedAtDesc(user,
+			SchoolVerificationMethod.SCHOOL_EMAIL, ReviewStatus.APPROVED)).thenReturn(Optional.of(verification));
+
+		Me me = userService.me(1L);
+
+		assertThat(me.schoolEmail()).isEqualTo("user@skku.edu");
+	}
+
+	@Test
+	@DisplayName("schoolEmail은 학교 메일 인증 이력이 없으면 null이다")
+	void meReturnsNullSchoolEmailWhenNotVerified() {
+		Me me = userService.me(1L);
+
+		assertThat(me.schoolEmail()).isNull();
+	}
+
+	@Test
 	@DisplayName("넘기지 않은(null) 필드는 바꾸지 않는다")
 	void updateProfileKeepsNullFieldsUnchanged() {
-		user.updateProfile("기존이름", "profile-image/2024/01/old.png", "기존학과", 3, "old@test.com");
+		user.updateProfile("기존이름", "profile-image/2024/01/old.png", "기존학과", Grade.THIRD, "old@test.com");
 
 		Me me = userService.updateProfile(1L, new UpdateProfileInput(null, null, null, null, null));
 
 		assertThat(me.name()).isEqualTo("기존이름");
 		assertThat(user.getProfileImageUrl()).isEqualTo("profile-image/2024/01/old.png");
 		assertThat(user.getDepartment()).isEqualTo("기존학과");
-		assertThat(user.getGrade()).isEqualTo(3);
+		assertThat(user.getGrade()).isEqualTo(Grade.THIRD);
 		assertThat(user.getContactEmail()).isEqualTo("old@test.com");
 	}
 
@@ -140,7 +169,7 @@ class UserServiceTest {
 	@Test
 	@DisplayName("profileImageUrl/department/contactEmail에 빈 문자열을 보내면 값을 지운다")
 	void updateProfileClearsFieldsWithBlankString() {
-		user.updateProfile("이름", "profile-image/2024/01/old.png", "학과", 2, "a@test.com");
+		user.updateProfile("이름", "profile-image/2024/01/old.png", "학과", Grade.SECOND, "a@test.com");
 
 		userService.updateProfile(1L, new UpdateProfileInput(null, "", "", null, ""));
 
@@ -153,12 +182,12 @@ class UserServiceTest {
 	@DisplayName("정상 입력은 이름, 프로필 이미지, 지원자 프로필 항목에 그대로 반영된다")
 	void updateProfileAppliesValues() {
 		Me me = userService.updateProfile(1L,
-			new UpdateProfileInput("새이름", "profile-image/2024/01/new.png", "컴퓨터공학과", 4, "new@test.com"));
+			new UpdateProfileInput("새이름", "profile-image/2024/01/new.png", "컴퓨터공학과", Grade.FOURTH, "new@test.com"));
 
 		assertThat(me.name()).isEqualTo("새이름");
 		assertThat(me.profileImageUrl()).isEqualTo("profile-image/2024/01/new.png");
 		assertThat(me.department()).isEqualTo("컴퓨터공학과");
-		assertThat(me.grade()).isEqualTo(4);
+		assertThat(me.grade()).isEqualTo(Grade.FOURTH);
 		assertThat(me.contactEmail()).isEqualTo("new@test.com");
 	}
 
