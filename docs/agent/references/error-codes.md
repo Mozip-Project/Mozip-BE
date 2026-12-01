@@ -138,7 +138,7 @@
 | `EVALUATION_404` | 404 | `APPLICATION_NOT_FOUND` | 평가할 지원서 없음. 아직 제출 전(DRAFT)인 지원서도 같음. 면접 평가도 같은 코드를 씀(#108) |
 | `EVALUATION_409` | 409 | `RESULT_NOT_SELECTABLE` | `setDocResult`, `setFinalResult`에서 아직 결과를 지정할 수 없음. `reason`으로 구분 (`DocResultConflictReason` #91, `FinalResultConflictReason` #109) |
 | `EVALUATION_422` | 422 | `RESULT_NOT_CONFIRMABLE` | `confirmDocResult`, `confirmFinalResult`에서 확정 조건이 안 됨. `reason`으로 구분 (`DocResultConfirmReason` #91, `FinalResultConfirmReason` #109) |
-| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91). 최종 결과 확정 뒤 최종 결과를 바꾸거나 다시 확정하려 함(#109). 최종 결과 확정 뒤 면접 평가나 면접 질문을 저장하려 함(#108) |
+| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91). 최종 결과 확정 뒤 최종 결과를 바꾸거나 다시 확정하려 함(#109). 최종 결과 확정 뒤 면접 평가나 면접 질문을 저장하려 함(#108). 서류 결과 확정 뒤 서류 평가자를 지정하려 함(#136) |
 
 ## reason enum
 
@@ -164,6 +164,7 @@
 | `MessageInputReason` | `COMMON_400` | `UNSUPPORTED_TYPE`(type이 DOC_RESULT, FINAL_RESULT가 아님), `INVALID_TARGET`(target이 PASS/FAIL이 아님), `SUBJECT_REQUIRED`, `SUBJECT_TOO_LONG`(제목 1~100자), `BODY_REQUIRED`, `BODY_TOO_LONG`(본문 1~1,000자), `TARGETS_REQUIRED`(발송 대상이 비어 있음), `DUPLICATE_TARGET`(같은 대상이 두 번) (#95) |
 | `DocEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장인데 의견이 없음), `SCORE_REQUIRED`(저장인데 적용 문항 점수가 빠짐), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 문항) (#90) |
 | `InterviewQuestionInputReason` | `COMMON_400` | `CONTENT_REQUIRED`(질문 내용이 빔), `CONTENT_TOO_LONG`(300자 초과), `POSITION_NOT_IN_POSTING`(이 공고의 포지션이 아님), `QUESTION_NOT_IN_POSTING`(수정하려는 질문 id가 이 공고의 질문이 아니거나 한 요청에 두 번 나옴), `POSTING_NOT_PUBLISHED`(임시저장 공고) (#108) |
+| `ReviewerInputReason` | `COMMON_400` | `POSTING_NOT_PUBLISHED`(임시저장 공고), `POSITION_NOT_IN_POSTING`(이 공고의 포지션이 아님), `POSITION_DUPLICATED`(같은 포지션이나 전체 포지션이 한 요청에 두 번), `MEMBER_NOT_IN_ORGANIZATION`(이 단체에 소속 중인 운영진이 아님) (#136) |
 | `InterviewEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장 버튼인데 의견이 없음), `SCORE_REQUIRED`(저장 버튼인데 점수를 안 매긴 등록 질문이 있음), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(종합 메모나 질문별 메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 등록 질문), `QUESTION_REQUIRED`(질문 id와 즉석 질문 중 하나만 채워야 함), `QUESTION_TOO_LONG`(즉석 질문 300자 초과) (#108) |
 | `DocResultConflictReason` | `EVALUATION_409` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NOT_ALL_SAVED`(운영진 전원이 평가를 저장하기 전) (#91) |
 | `DocResultConfirmReason` | `EVALUATION_422` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NO_APPLICANTS`(제출된 지원서 없음), `NOT_ALL_EVALUATED`(평가가 덜 끝난 지원자가 있음), `RESULT_NOT_SELECTED`(결과를 안 고른 지원자가 있음), `HOLD_REMAINING`(보류가 남음). 여러 개에 걸리면 이 순서로 먼저 걸리는 것 하나 (#91) |

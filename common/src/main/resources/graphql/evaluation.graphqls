@@ -38,6 +38,9 @@ extend type Query {
 
     "이 지원서에 내가 쓴 서류 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
     myDocEvaluation(applicationId: ID!): DocEvaluation
+
+    "이 공고의 서류 평가자 목록, 공고 단체 운영진만. 지정 순서대로 나온다. 공고 없으면 POSTING_404, 운영진 아니면 COMMON_403"
+    reviewers(postingId: ID!): [Reviewer!]!
 }
 
 extend type Mutation {
@@ -48,6 +51,14 @@ extend type Mutation {
     입력이 틀리면 COMMON_400이고 reason은 OPINION_REQUIRED, SCORE_REQUIRED, INVALID_SCORE, MEMO_TOO_LONG, QUESTION_NOT_IN_POSTING
     """
     saveDocEvaluation(input: SaveDocEvaluationInput!, submit: Boolean!): SaveDocEvaluationPayload!
+
+    """
+    포지션별 서류 평가자 지정. 보낸 목록으로 이 공고의 평가자 전체를 교체하고 교체된 전체 목록을 돌려준다. 빈 배열이면 전부 해제.
+    이번에 새로 지정된 운영진에게만 EVALUATION_REQUEST 알림을 보낸다.
+    공고 없으면 POSTING_404, 운영진 아니면 COMMON_403, 서류 결과 확정 뒤면 EVALUATION_423.
+    입력이 틀리면 COMMON_400이고 reason은 POSTING_NOT_PUBLISHED, POSITION_NOT_IN_POSTING, POSITION_DUPLICATED, MEMBER_NOT_IN_ORGANIZATION
+    """
+    assignReviewers(postingId: ID!, input: [ReviewerInput!]!): [Reviewer!]!
 }
 
 "서류 평가 목록 탭"
@@ -141,6 +152,14 @@ input SaveDocEvaluationInput {
     scores: [DocScoreInput!]
     "최대 300자"
     memo: String
+}
+
+"포지션 하나의 서류 평가자"
+input ReviewerInput {
+    "null이면 전체 포지션. 포지션 없는 모집은 항상 null. 한 요청에 같은 값이 두 번 나오면 POSITION_DUPLICATED"
+    positionId: ID
+    "이 단체 소속 운영진의 Member id. 같은 id가 두 번 나오면 한 번만 지정한다"
+    memberIds: [ID!]!
 }
 
 input DocScoreInput {
