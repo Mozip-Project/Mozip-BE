@@ -29,6 +29,10 @@ extend type Query {
 - 입력은 `@Argument @Valid` record로 받는다. 스키마의 `input` 타입과 record 필드 이름을 맞춘다
 - 스키마에 있는 필드가 Java에 매핑이 없으면 기동 로그에 `Unmapped fields`로 나온다. 담당 이슈에서 채우기 전까지는 요청하면 에러가 나니 PR 본문에 적어 둔다
 
+## 요청 제한
+
+- 실행 전에 깊이, 별칭, 펼친 필드 수, 목록 가중 복잡도를 제한한다. `graphql.limits.*` 기본값과 프론트에 반환하는 `QUERY_LIMIT_*` reason은 `docs/operations/reliability.md`를 참고한다. 제한을 올릴 때는 실제 요청과 부하 측정 근거를 남긴다
+
 ## N+1
 
 - 부모 N개에 자식 목록이 붙는 필드(`Organization.members`, `Organization.keywords`)는 `@BatchMapping(typeName = "...")`으로 한 번에 조회한다

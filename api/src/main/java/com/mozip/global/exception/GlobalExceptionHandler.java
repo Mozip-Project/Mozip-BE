@@ -42,6 +42,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 				.body(ApiResponse.fail(errorCode.getCode(), e.getMessage(), e.getFieldErrors()));
 		}
 		return ResponseEntity.status(errorCode.getStatus())
+			.headers(headers -> {
+				if (e instanceof com.mozip.domain.auth.service.LoginAttemptLimiter.LoginRateLimitException limited) {
+					headers.set(HttpHeaders.RETRY_AFTER, Long.toString(limited.retryAfter()));
+				}
+			})
 			.body(ApiResponse.failWithReason(errorCode.getCode(), e.getReason(), e.getMessage()));
 	}
 
