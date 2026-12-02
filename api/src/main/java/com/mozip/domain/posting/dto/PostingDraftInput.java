@@ -52,7 +52,11 @@ public record PostingDraftInput(
 	List<@Valid QuestionInput> questions,
 
 	// 1단계 basic. 뒤에 붙인 이유는 이미 위치 인자로 호출하는 코드가 많아 끝에 추가해 영향을 줄이기 위함
-	Boolean profilePhotoRequired
+	Boolean profilePhotoRequired,
+	// 발표 예정일(안내용). null = 기존 값 유지 (recruitStartAt/recruitEndAt과 같은 방식, 지울 수는 없음).
+	// profilePhotoRequired와 같은 이유로 끝에 붙임
+	LocalDateTime docResultScheduledAt,
+	LocalDateTime finalResultScheduledAt
 ) {
 
 	// GraphQL 요청은 항상 omitted()/ofNullable()로 채워서 오지만, Java에서 직접 만들 때는 null을 그냥 omitted()로 봄

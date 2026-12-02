@@ -49,6 +49,7 @@ import com.mozip.domain.posting.entity.PostingImage;
 import com.mozip.domain.posting.entity.PostingSort;
 import com.mozip.domain.posting.entity.PostingStatus;
 import com.mozip.domain.posting.entity.Question;
+import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingConflictReason;
 import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.InterviewTimeRangeRepository;
@@ -310,6 +311,11 @@ public class PostingService {
 		if (input.profilePhotoRequired() != null) {
 			posting.changeProfilePhotoRequired(input.profilePhotoRequired());
 		}
+		if (input.docResultScheduledAt() != null || input.finalResultScheduledAt() != null) {
+			posting.changeResultSchedule(
+				orElse(input.docResultScheduledAt(), posting.getDocResultScheduledAt()),
+				orElse(input.finalResultScheduledAt(), posting.getFinalResultScheduledAt()));
+		}
 		if (input.images() != null) {
 			replaceImages(posting, input.images());
 		}
@@ -434,8 +440,13 @@ public class PostingService {
 			List<String> columns = i.options() != null ? i.options().columns() : null;
 			Integer maxRows = i.options() != null ? i.options().maxRows() : null;
 			Integer maxFiles = i.options() != null ? i.options().maxFiles() : null;
+			Boolean acceptFile = i.options() != null ? i.options().acceptFile() : null;
+			Boolean acceptLink = i.options() != null ? i.options().acceptLink() : null;
+			List<String> fileTypes = i.options() != null && i.options().fileTypes() != null
+				? i.options().fileTypes().stream().map(Enum::name).toList() : null;
 			questions.add(Question.create(posting, position, i.type(), i.title(), i.description(), i.required(),
-				i.maxLength(), choices, columns, maxRows, maxFiles, i.sortOrder()));
+				i.maxLength(), choices, columns, maxRows, maxFiles, acceptFile, acceptLink, fileTypes,
+				i.sortOrder()));
 		}
 		questionRepository.saveAll(questions);
 	}
@@ -530,14 +541,58 @@ public class PostingService {
 		if (activityStartedOn != null && activityEndedOn != null && !activityEndedOn.isAfter(activityStartedOn)) {
 			fieldErrors.add(new FieldErrorResponse("basicStep", "활동 종료는 시작보다 뒤여야 해요."));
 		}
+		validateResultSchedule(posting, recruitEndAt, fieldErrors);
 		if (!posting.isNoPosition() && positionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("positionsStep", "모집 포지션을 1개 이상 추가해주세요."));
 		}
-		if (questionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
+		List<Question> questions = questionRepository.findAllByPostingOrderBySortOrder(posting);
+		if (questions.isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("questionsStep", "지원서 문항을 1개 이상 추가해주세요."));
 		}
+		validateFileLinkOptions(questions, fieldErrors);
 		if (!fieldErrors.isEmpty()) {
 			throw new BusinessException(PostingErrorCode.INVALID_INPUT).withFieldErrors(fieldErrors);
+		}
+	}
+
+	// finalResultScheduledAt은 항상 필수. docResultScheduledAt은 면접 공고만 필수(면접 전에 서류 결과를 먼저 안내해야 해서)이고,
+	// 비면접 공고는 선택이지만 넣었으면 순서는 똑같이 지켜야 함. recruitEndAt이 아직 없으면(위에서 이미 걸림) 순서 비교는 건너뜀
+	private void validateResultSchedule(Posting posting, LocalDateTime recruitEndAt,
+		List<FieldErrorResponse> fieldErrors) {
+		LocalDateTime docResultScheduledAt = posting.getDocResultScheduledAt();
+		LocalDateTime finalResultScheduledAt = posting.getFinalResultScheduledAt();
+		if (finalResultScheduledAt == null) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일을 입력해주세요."));
+		} else if (recruitEndAt != null && !finalResultScheduledAt.isAfter(recruitEndAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일은 모집 종료보다 뒤여야 해요."));
+		}
+		if (posting.isHasInterview() && docResultScheduledAt == null) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "서류 결과 발표 예정일을 입력해주세요."));
+			return;
+		}
+		if (docResultScheduledAt == null) {
+			return;
+		}
+		if (recruitEndAt != null && !docResultScheduledAt.isAfter(recruitEndAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "서류 결과 발표 예정일은 모집 종료보다 뒤여야 해요."));
+		} else if (finalResultScheduledAt != null && !finalResultScheduledAt.isAfter(docResultScheduledAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일은 서류 결과 발표 예정일보다 뒤여야 해요."));
+		}
+	}
+
+	// FILE_LINK 문항은 파일/URL 중 하나는 받아야 하고, 파일을 받으면 허용 형식을 1개 이상 골라야 함
+	private void validateFileLinkOptions(List<Question> questions, List<FieldErrorResponse> fieldErrors) {
+		for (Question question : questions) {
+			if (question.getType() != QuestionType.FILE_LINK) {
+				continue;
+			}
+			boolean acceptFile = Boolean.TRUE.equals(question.getAcceptFile());
+			boolean acceptLink = Boolean.TRUE.equals(question.getAcceptLink());
+			if (!acceptFile && !acceptLink) {
+				fieldErrors.add(new FieldErrorResponse("questionsStep", "파일 또는 URL 중 하나는 받아야 해요."));
+			} else if (acceptFile && (question.getFileTypes() == null || question.getFileTypes().isEmpty())) {
+				fieldErrors.add(new FieldErrorResponse("questionsStep", "허용할 파일 형식을 1개 이상 골라주세요."));
+			}
 		}
 	}
 
@@ -560,7 +615,8 @@ public class PostingService {
 			|| input.allowOnLeave() != null || input.profilePhotoRequired() != null
 			|| !input.eligibilityNote().isOmitted()
 			|| !input.activityStartedOn().isOmitted() || !input.activityEndedOn().isOmitted()
-			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null;
+			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null
+			|| input.docResultScheduledAt() != null || input.finalResultScheduledAt() != null;
 	}
 
 	private static boolean touchesPositionsStep(PostingDraftInput input) {

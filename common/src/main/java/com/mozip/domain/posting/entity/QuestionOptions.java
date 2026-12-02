@@ -7,16 +7,22 @@ public record QuestionOptions(
 	List<String> choices,
 	List<String> columns,
 	Integer maxRows,
-	Integer maxFiles
+	Integer maxFiles,
+	Boolean acceptFile,
+	Boolean acceptLink,
+	List<FileType> fileTypes
 ) {
 
 	public static QuestionOptions from(Question question) {
 		if (question.getChoices() == null && question.getColumns() == null && question.getMaxRows() == null
-			&& question.getMaxFiles() == null) {
+			&& question.getMaxFiles() == null && question.getAcceptFile() == null && question.getAcceptLink() == null
+			&& question.getFileTypes() == null) {
 			return null;
 		}
+		List<FileType> fileTypes = question.getFileTypes() == null ? null
+			: question.getFileTypes().stream().map(FileType::valueOf).toList();
 		return new QuestionOptions(question.getChoices(), question.getColumns(), question.getMaxRows(),
-			question.getMaxFiles());
+			question.getMaxFiles(), question.getAcceptFile(), question.getAcceptLink(), fileTypes);
 	}
 
 }

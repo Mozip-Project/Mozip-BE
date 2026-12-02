@@ -81,12 +81,23 @@ public class Question extends BaseEntity {
 	// FILE_LINK 최대 개수
 	private Integer maxFiles;
 
+	// FILE_LINK 파일 업로드 받기
+	private Boolean acceptFile;
+
+	// FILE_LINK URL 링크 받기
+	private Boolean acceptLink;
+
+	// FILE_LINK 허용 파일 형식. FileType enum 이름으로 저장 (choices/columns와 같은 방식, DTO 경계에서 enum으로 변환)
+	@JdbcTypeCode(SqlTypes.ARRAY)
+	@Column(columnDefinition = "text[]")
+	private List<String> fileTypes;
+
 	@Column(nullable = false)
 	private int sortOrder;
 
 	private Question(Posting posting, Position position, QuestionType type, String title, String description,
 		boolean required, Integer maxLength, List<String> choices, List<String> columns, Integer maxRows,
-		Integer maxFiles, int sortOrder) {
+		Integer maxFiles, Boolean acceptFile, Boolean acceptLink, List<String> fileTypes, int sortOrder) {
 		this.posting = posting;
 		this.position = position;
 		this.type = type;
@@ -98,14 +109,18 @@ public class Question extends BaseEntity {
 		this.columns = columns;
 		this.maxRows = maxRows;
 		this.maxFiles = maxFiles;
+		this.acceptFile = acceptFile;
+		this.acceptLink = acceptLink;
+		this.fileTypes = fileTypes;
 		this.sortOrder = sortOrder;
 	}
 
 	public static Question create(Posting posting, Position position, QuestionType type, String title,
 		String description, boolean required, Integer maxLength, List<String> choices, List<String> columns,
-		Integer maxRows, Integer maxFiles, int sortOrder) {
+		Integer maxRows, Integer maxFiles, Boolean acceptFile, Boolean acceptLink, List<String> fileTypes,
+		int sortOrder) {
 		return new Question(posting, position, type, title, description, required, maxLength, choices, columns,
-			maxRows, maxFiles, sortOrder);
+			maxRows, maxFiles, acceptFile, acceptLink, fileTypes, sortOrder);
 	}
 
 	public QuestionOptions getOptions() {

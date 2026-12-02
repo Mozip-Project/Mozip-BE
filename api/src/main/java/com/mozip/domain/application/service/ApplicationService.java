@@ -35,6 +35,7 @@ import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.interview.service.InterviewAvailabilityService;
 import com.mozip.domain.organization.service.OrganizationAccessChecker;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
@@ -45,8 +46,12 @@ import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
+import com.mozip.domain.school.entity.SchoolVerification;
+import com.mozip.domain.school.entity.SchoolVerificationMethod;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.common.response.FieldErrorResponse;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
@@ -68,6 +73,7 @@ public class ApplicationService {
 	private final PositionRepository positionRepository;
 	private final QuestionRepository questionRepository;
 	private final UserRepository userRepository;
+	private final SchoolVerificationRepository schoolVerificationRepository;
 	private final InterviewAvailabilityService interviewAvailabilityService;
 	private final OrganizationAccessChecker organizationAccessChecker;
 	private final FileService fileService;
@@ -249,7 +255,25 @@ public class ApplicationService {
 					.addContext("questionId", question.getId())
 					.addContext("url", a.url());
 			}
+			if (!isAllowedByQuestionOptions(question, a)) {
+				throw new BusinessException(CommonErrorCode.INVALID_INPUT, ApplicationInputReason.ATTACHMENT_TYPE_NOT_ALLOWED)
+					.addContext("questionId", question.getId())
+					.addContext("url", a.url());
+			}
 		}
+	}
+
+	// LINK는 문항이 acceptLink를 받을 때만, FILE은 acceptFile을 받고 fileKey 확장자가 문항의 fileTypes에 속할 때만 허용
+	private boolean isAllowedByQuestionOptions(Question question, AttachmentInput attachment) {
+		if (attachment.type() == AttachmentType.LINK) {
+			return Boolean.TRUE.equals(question.getAcceptLink());
+		}
+		if (!Boolean.TRUE.equals(question.getAcceptFile())) {
+			return false;
+		}
+		FileType fileType = FileType.fromExtension(attachment.url());
+		return fileType != null && question.getFileTypes() != null
+			&& question.getFileTypes().contains(fileType.name());
 	}
 
 	private boolean isHttpUrl(String url) {
@@ -440,11 +464,22 @@ public class ApplicationService {
 		Map<String, Object> snapshot = new LinkedHashMap<>();
 		snapshot.put("name", user.getName());
 		snapshot.put("phone", user.getPhone());
+		snapshot.put("email", user.getContactEmail());
+		snapshot.put("schoolEmail", resolveSchoolEmail(user));
 		snapshot.put("school", user.getSchool() == null ? null : user.getSchool().getName());
 		snapshot.put("department", application.getDepartment());
 		snapshot.put("grade", application.getGrade() == null ? null : application.getGrade().name());
 		snapshot.put("profileImageKey", application.getProfileImageKey());
 		return objectMapper.writeValueAsString(snapshot);
+	}
+
+	// Me.schoolEmail과 같은 기준: 학교 메일 인증(SCHOOL_EMAIL, APPROVED)으로 인증한 가장 최근 메일. 없으면 null
+	private String resolveSchoolEmail(User user) {
+		return schoolVerificationRepository
+			.findTopByUserAndMethodAndStatusOrderByCreatedAtDesc(user, SchoolVerificationMethod.SCHOOL_EMAIL,
+				ReviewStatus.APPROVED)
+			.map(SchoolVerification::getEmail)
+			.orElse(null);
 	}
 
 	private Posting findPosting(Long postingId) {

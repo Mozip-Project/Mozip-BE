@@ -50,6 +50,7 @@ import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
 import com.mozip.domain.posting.dto.QuestionOptionsInput;
 import com.mozip.domain.posting.entity.AssignRule;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.QuestionType;
@@ -59,7 +60,9 @@ import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
 import com.mozip.domain.posting.service.PostingService;
 import com.mozip.domain.school.entity.School;
+import com.mozip.domain.school.entity.SchoolVerification;
 import com.mozip.domain.school.repository.SchoolRepository;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
@@ -107,6 +110,9 @@ class ApplicationServiceTest {
 
 	@Autowired
 	private SchoolRepository schoolRepository;
+
+	@Autowired
+	private SchoolVerificationRepository schoolVerificationRepository;
 
 	@MockitoBean
 	private FileService fileService;
@@ -466,6 +472,44 @@ class ApplicationServiceTest {
 	}
 
 	@Test
+	@DisplayName("제출하면 profileSnapshot에 email(contactEmail)과 schoolEmail(학교 메일 인증 이력)이 담긴다")
+	void submitIncludesEmailAndSchoolEmailInSnapshot() {
+		Posting posting = recruitingPostingWithPosition();
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		applicant.verifySchool(school);
+		applicant.updateProfile(applicant.getName(), applicant.getProfileImageUrl(), applicant.getDepartment(),
+			applicant.getGrade(), "applicant@test.com");
+		userRepository.save(applicant);
+		schoolVerificationRepository.save(
+			SchoolVerification.createApprovedEmail(applicant, school, "applicant@skku.edu"));
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+
+		Application submitted = applicationService.submit(applicant.getId(), application.getId());
+
+		assertThat(submitted.getProfileSnapshot())
+			.contains("applicant@test.com")
+			.contains("applicant@skku.edu");
+	}
+
+	@Test
+	@DisplayName("학교 메일 인증 이력이 없으면 profileSnapshot의 schoolEmail은 null로 담긴다")
+	void submitIncludesNullSchoolEmailInSnapshotWhenNotVerifiedByEmail() {
+		Posting posting = recruitingPostingWithPosition();
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		applicant.verifySchool(school);
+		userRepository.save(applicant);
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+
+		Application submitted = applicationService.submit(applicant.getId(), application.getId());
+
+		assertThat(submitted.getProfileSnapshot()).contains("\"schoolEmail\":null");
+	}
+
+	@Test
 	@DisplayName("학교 인증이 안 된 회원이 제출하면 APPLICATION_403(SCHOOL_NOT_VERIFIED)을 던진다")
 	void rejectsSubmitWithoutSchoolVerification() {
 		Posting posting = recruitingPostingWithPosition();
@@ -530,7 +574,7 @@ class ApplicationServiceTest {
 		Position position = onlyPosition(posting);
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.SINGLE_CHOICE, "지원 경로", null, true, null,
-				new QuestionOptionsInput(List.of("학교 홈페이지", "SNS"), null, null, null), 0))));
+				new QuestionOptionsInput(List.of("학교 홈페이지", "SNS"), null, null, null, null, null, null), 0))));
 		postingService.publish(operator.getId(), posting.getId());
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -548,7 +592,7 @@ class ApplicationServiceTest {
 	@DisplayName("SINGLE_CHOICE 문항에 보기에 있는 값으로 제출하면 성공한다")
 	void submitsSuccessfullyWithValidSingleChoice() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.SINGLE_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("학교 홈페이지", "SNS"), null, null, null));
+			new QuestionOptionsInput(List.of("학교 홈페이지", "SNS"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -565,7 +609,7 @@ class ApplicationServiceTest {
 	@DisplayName("MULTI_CHOICE 문항에 선택지에 있는 값들로 제출하면 성공한다")
 	void submitsSuccessfullyWithValidMultiChoice() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -582,7 +626,7 @@ class ApplicationServiceTest {
 	@DisplayName("MULTI_CHOICE 문항에 선택지에 없는 값이 섞여 있으면 APPLICATION_400을 던진다")
 	void rejectsSubmitWithInvalidMultiChoiceValue() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -601,7 +645,7 @@ class ApplicationServiceTest {
 	@DisplayName("MULTI_CHOICE 문항에 문자열이 아닌 값이 섞여 있으면 APPLICATION_400을 던진다")
 	void rejectsSubmitWithNonStringMultiChoiceValue() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -620,7 +664,7 @@ class ApplicationServiceTest {
 	@DisplayName("필수 MULTI_CHOICE 문항에 빈 배열을 제출하면 APPLICATION_400(필수 문항입니다.)을 던진다")
 	void rejectsSubmitWithRequiredMultiChoiceEmptySelection() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -639,7 +683,7 @@ class ApplicationServiceTest {
 	@DisplayName("선택 MULTI_CHOICE 문항에 빈 배열을 제출하면 성공한다")
 	void submitsSuccessfullyWithOptionalMultiChoiceEmptySelection() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, false, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -656,7 +700,7 @@ class ApplicationServiceTest {
 	@DisplayName("MULTI_CHOICE 문항에 JSON null 리터럴을 제출하면 APPLICATION_400(선택지에 없는 값입니다.)을 던진다")
 	void rejectsSubmitWithNullLiteralMultiChoiceContent() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.MULTI_CHOICE, true, null,
-			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null));
+			new QuestionOptionsInput(List.of("A", "B", "C"), null, null, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -693,7 +737,7 @@ class ApplicationServiceTest {
 	@DisplayName("TABLE 문항에 JSON 배열이 아닌 값을 제출하면 APPLICATION_400(표 형식이 올바르지 않습니다.)을 던진다")
 	void rejectsSubmitWithMalformedTable() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TABLE, true, null,
-			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null));
+			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -712,7 +756,7 @@ class ApplicationServiceTest {
 	@DisplayName("TABLE 문항에 maxRows보다 많은 행을 제출하면 APPLICATION_400(행 수 제한을 넘었습니다.)을 던진다")
 	void rejectsSubmitWhenTableExceedsMaxRows() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TABLE, true, null,
-			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null));
+			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -732,7 +776,7 @@ class ApplicationServiceTest {
 	@DisplayName("TABLE 문항에 열 개수가 다른 행을 제출하면 APPLICATION_400(열 구성이 문항과 다릅니다.)을 던진다")
 	void rejectsSubmitWhenTableColumnCountMismatches() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TABLE, true, null,
-			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null));
+			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -752,7 +796,7 @@ class ApplicationServiceTest {
 	@DisplayName("필수 TABLE 문항에 빈 배열을 제출하면 APPLICATION_400(필수 문항입니다.)을 던진다")
 	void rejectsSubmitWithRequiredTableEmptyRows() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TABLE, true, null,
-			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null));
+			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -771,7 +815,7 @@ class ApplicationServiceTest {
 	@DisplayName("TABLE 문항에 제약을 지키는 값을 제출하면 성공한다")
 	void submitsSuccessfullyWithValidTable() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.TABLE, true, null,
-			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null));
+			new QuestionOptionsInput(null, List.of("이름", "역할"), 3, null, null, null, null));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -789,7 +833,7 @@ class ApplicationServiceTest {
 	@DisplayName("필수 FILE_LINK 문항에 첨부 없이 제출하면 APPLICATION_400(필수 첨부입니다.)을 던진다")
 	void rejectsSubmitWithRequiredFileLinkMissingAttachment() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		applicant.verifySchool(school);
 		userRepository.save(applicant);
@@ -807,7 +851,7 @@ class ApplicationServiceTest {
 	@DisplayName("maxFiles가 2인 문항에 첨부 3개로 제출하면 APPLICATION_400(첨부 개수 제한을 넘었습니다.)을 던진다")
 	void rejectsSubmitWhenAttachmentCountExceedsMaxFiles() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, false, null,
-			new QuestionOptionsInput(null, null, null, 2));
+			fileLinkOptions(2));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
@@ -830,7 +874,7 @@ class ApplicationServiceTest {
 	@DisplayName("첨부 2개로 저장한 답변을 첨부 1개로 다시 저장하면 첨부가 1개만 남는다")
 	void keepsOnlyLatestAttachmentsOnResave() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		List<AttachmentInput> twoAttachments = List.of(
@@ -871,7 +915,7 @@ class ApplicationServiceTest {
 	@DisplayName("LINK 첨부가 http/https가 아니면 COMMON_400을 던진다")
 	void rejectsNonHttpLinkAttachment() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		List<AttachmentInput> attachments = List.of(
@@ -889,7 +933,7 @@ class ApplicationServiceTest {
 	@DisplayName("FILE 첨부가 presigned로 올린 application-attachment 경로가 아니면 COMMON_400을 던진다")
 	void rejectsFileAttachmentOutsideAttachmentPrefix() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		List<AttachmentInput> attachments = List.of(
@@ -904,10 +948,63 @@ class ApplicationServiceTest {
 	}
 
 	@Test
+	@DisplayName("문항이 acceptLink가 아닌데 LINK 첨부를 보내면 COMMON_400(ATTACHMENT_TYPE_NOT_ALLOWED)을 던진다")
+	void rejectsLinkAttachmentWhenQuestionDoesNotAcceptLink() {
+		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
+			new QuestionOptionsInput(null, null, null, 5, true, false, List.of(FileType.PDF)));
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		List<AttachmentInput> attachments = List.of(new AttachmentInput(AttachmentType.LINK, "https://a.com", null));
+
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, null, attachments)), null, null, null, null)))
+			.isInstanceOfSatisfying(BusinessException.class, e -> {
+				assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+				assertThat(e.getReason()).isEqualTo(ApplicationInputReason.ATTACHMENT_TYPE_NOT_ALLOWED.name());
+			});
+	}
+
+	@Test
+	@DisplayName("문항이 acceptFile이 아닌데 FILE 첨부를 보내면 COMMON_400(ATTACHMENT_TYPE_NOT_ALLOWED)을 던진다")
+	void rejectsFileAttachmentWhenQuestionDoesNotAcceptFile() {
+		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
+			new QuestionOptionsInput(null, null, null, 5, false, true, null));
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		List<AttachmentInput> attachments = List.of(
+			new AttachmentInput(AttachmentType.FILE, "application-attachment/2026/02/uuid.pdf", "결과.pdf"));
+
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, null, attachments)), null, null, null, null)))
+			.isInstanceOfSatisfying(BusinessException.class, e -> {
+				assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+				assertThat(e.getReason()).isEqualTo(ApplicationInputReason.ATTACHMENT_TYPE_NOT_ALLOWED.name());
+			});
+	}
+
+	@Test
+	@DisplayName("FILE 첨부의 확장자가 문항의 fileTypes에 없으면 COMMON_400(ATTACHMENT_TYPE_NOT_ALLOWED)을 던진다")
+	void rejectsFileAttachmentWithExtensionNotInFileTypes() {
+		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
+			new QuestionOptionsInput(null, null, null, 5, true, false, List.of(FileType.PDF)));
+		Position position = onlyPosition(posting);
+		Long questionId = onlyQuestionId(posting);
+		List<AttachmentInput> attachments = List.of(
+			new AttachmentInput(AttachmentType.FILE, "application-attachment/2026/02/uuid.png", "결과.png"));
+
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(position.getId(), List.of(new AnswerInput(questionId, null, attachments)), null, null, null, null)))
+			.isInstanceOfSatisfying(BusinessException.class, e -> {
+				assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT);
+				assertThat(e.getReason()).isEqualTo(ApplicationInputReason.ATTACHMENT_TYPE_NOT_ALLOWED.name());
+			});
+	}
+
+	@Test
 	@DisplayName("FILE 첨부가 application-attachment fileKey이고 LINK 첨부가 https면 정상 저장되고, FILE은 S3 HeadObject로 확인한 size가 저장된다")
 	void savesValidLinkAndFileAttachments() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		String fileKey = "application-attachment/2026/02/uuid.pdf";
@@ -934,7 +1031,7 @@ class ApplicationServiceTest {
 	@DisplayName("FILE 첨부의 fileKey(Attachment.url)를 이어 쓰기 저장 입력으로 다시 보내면 그대로 재저장된다")
 	void resavesFileAttachmentUsingReturnedFileKey() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		String fileKey = "application-attachment/2026/02/uuid.pdf";
@@ -960,7 +1057,7 @@ class ApplicationServiceTest {
 	@DisplayName("FILE 첨부의 fileKey로 실제 업로드된 S3 객체가 없으면(NoSuchKey) COMMON_400을 던진다")
 	void rejectsFileAttachmentWhenObjectNotUploaded() {
 		Posting posting = recruitingPostingWithQuestion(QuestionType.FILE_LINK, true, null,
-			new QuestionOptionsInput(null, null, null, 5));
+			fileLinkOptions(5));
 		Position position = onlyPosition(posting);
 		Long questionId = onlyQuestionId(posting);
 		String fileKey = "application-attachment/2026/02/not-uploaded.pdf";
@@ -1074,6 +1171,11 @@ class ApplicationServiceTest {
 		return posting;
 	}
 
+	// FILE_LINK 문항의 acceptFile/acceptLink/fileTypes 검증 자체가 아닌 다른 걸 테스트할 때 쓰는 기본값(둘 다 받고 PDF 허용)
+	private QuestionOptionsInput fileLinkOptions(Integer maxFiles) {
+		return new QuestionOptionsInput(null, null, null, maxFiles, true, true, List.of(FileType.PDF));
+	}
+
 	private Posting recruitingPostingWithQuestion(QuestionType type, boolean required, Integer maxLength,
 		QuestionOptionsInput options) {
 		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
@@ -1104,7 +1206,7 @@ class ApplicationServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, profilePhotoRequired);
+			null, null, profilePhotoRequired, null, null);
 	}
 
 	private Posting recruitingPostingWithInterview(LocalDate date, LocalTime startTime, LocalTime endTime) {
@@ -1129,7 +1231,7 @@ class ApplicationServiceTest {
 			null, null,
 			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
 			maxParallelInterviews, interviewTimeRanges,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private Position onlyPosition(Posting posting) {
@@ -1150,7 +1252,7 @@ class ApplicationServiceTest {
 			null, null, LocalDateTime.now(), recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, recruitEndAt.plusDays(3), recruitEndAt.plusDays(7));
 	}
 
 	private PostingDraftInput basicInputWithWindow(String title, LocalDateTime recruitStartAt,
@@ -1160,7 +1262,7 @@ class ApplicationServiceTest {
 			null, null, recruitStartAt, recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, recruitEndAt.plusDays(3), recruitEndAt.plusDays(7));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -1168,7 +1270,7 @@ class ApplicationServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -1176,7 +1278,7 @@ class ApplicationServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions, null);
+			true, questions, null, null, null);
 	}
 
 }
