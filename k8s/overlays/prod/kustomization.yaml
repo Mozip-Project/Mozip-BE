@@ -31,3 +31,35 @@ patches:
     kind: Deployment
     name: mozip-worker
     version: v1
+
+replacements:
+- source:
+    kind: Deployment
+    name: mozip-api
+    fieldPath: spec.template.spec.containers.[name=mozip-api].image
+  targets:
+  - select:
+      kind: Job
+      name: mozip-deployment-verify
+    fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=API_IMAGE].value
+- source:
+    kind: Deployment
+    name: mozip-worker
+    fieldPath: spec.template.spec.containers.[name=mozip-worker].image
+  targets:
+  - select:
+      kind: Job
+      name: mozip-deployment-verify
+    fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=WORKER_IMAGE].value
+- source:
+    kind: Ingress
+    name: mozip-api-ingress
+    fieldPath: spec.rules.0.host
+  targets:
+  - select:
+      kind: Job
+      name: mozip-deployment-verify
+    fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=INGRESS_HOST].value
