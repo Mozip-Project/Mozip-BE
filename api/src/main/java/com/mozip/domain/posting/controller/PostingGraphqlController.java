@@ -1,9 +1,11 @@
 package com.mozip.domain.posting.controller;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -11,14 +13,17 @@ import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.BatchMapping;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 
+import com.mozip.domain.application.repository.ApplicationRepository;
 import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
+import com.mozip.domain.organization.service.OrganizationAccessChecker;
 import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
@@ -55,6 +60,8 @@ public class PostingGraphqlController {
 	private final InterviewTimeRangeRepository interviewTimeRangeRepository;
 	private final TeamRepository teamRepository;
 	private final FileService fileService;
+	private final ApplicationRepository applicationRepository;
+	private final OrganizationAccessChecker organizationAccessChecker;
 
 	@QueryMapping
 	public Posting posting(@Argument Long id, @AuthenticationPrincipal AuthUser authUser) {
@@ -151,6 +158,34 @@ public class PostingGraphqlController {
 	@BatchMapping(typeName = "Posting", field = "sourcePosting")
 	public Map<Posting, Posting> sourcePosting(List<Posting> postings) {
 		return groupToOne(postings, Posting::getSourcePosting, Posting::getId, postingRepository::findAllById);
+	}
+
+	// 지원한 사람 수. 그 공고 단체 운영진에게만 보이고 그 외에는 null. 운영진 여부는 단체별로 한 번만 확인(N+1 방지)
+	@BatchMapping(typeName = "Posting", field = "applicationCount")
+	public Map<Posting, Integer> applicationCount(List<Posting> postings, Principal principal) {
+		List<Organization> organizations = postings.stream().map(Posting::getOrganization).toList();
+		Set<Long> operatorOrganizationIds = organizationAccessChecker.operatorOrganizationIds(userId(principal),
+			organizations);
+		List<Posting> manageablePostings = postings.stream()
+			.filter(posting -> operatorOrganizationIds.contains(posting.getOrganization().getId()))
+			.toList();
+		Map<Long, Integer> countByPostingId = manageablePostings.isEmpty() ? Map.of()
+			: applicationRepository.countDistinctApplicantsByPostingIn(manageablePostings).stream()
+				.collect(Collectors.toMap(row -> (Long)row[0], row -> ((Long)row[1]).intValue()));
+		Map<Posting, Integer> result = new HashMap<>();
+		for (Posting posting : manageablePostings) {
+			result.put(posting, countByPostingId.getOrDefault(posting.getId(), 0));
+		}
+		return result;
+	}
+
+	// 로그인 회원 id, 비로그인이면 null
+	private static Long userId(Principal principal) {
+		if (principal instanceof Authentication authentication
+			&& authentication.getPrincipal() instanceof AuthUser authUser) {
+			return authUser.userId();
+		}
+		return null;
 	}
 
 	// PostingCard는 카드 조립 시점에 만든 DTO라 안에 든 Posting으로 기존 배치 매핑을 그대로 재사용
