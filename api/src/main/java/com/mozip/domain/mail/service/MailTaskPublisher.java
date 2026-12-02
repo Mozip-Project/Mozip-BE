@@ -41,6 +41,22 @@ public class MailTaskPublisher {
 		}
 	}
 
+	// 결과 안내/공지 메일 전달 건 하나. SEND_MAIL과 같은 스트림과 재시도 규칙을 쓰지만 deliveryId가 있어
+	// worker가 보내기 전 그 전달 건이 PENDING인지 확인하고, 보낸 뒤 MessageDelivery/Message 상태를 바꿈
+	public void publishMessageDelivery(Long deliveryId, String to, String subject, String body) {
+		Map<String, String> fields = Map.of(
+			"type", WorkerTaskType.MESSAGE_DELIVERY.name(),
+			"deliveryId", String.valueOf(deliveryId),
+			"to", to,
+			"subject", subject,
+			"body", body);
+		try {
+			redisTemplate.opsForStream().add(StreamRecords.newRecord().ofMap(fields).withStreamKey(MailTaskStream.KEY));
+		} catch (DataAccessException e) {
+			throw new BusinessException(MailErrorCode.SEND_FAILED).addContext("cause", e.getClass().getSimpleName());
+		}
+	}
+
 	// 학교 인증 메일 전용. 재시도는 없고(코드가 곧 만료돼 재요청이 쉬움), worker가 보낸 뒤
 	// school:verify:status:{email}에 성공/실패를 남겨 schoolEmailVerificationStatus로 조회 가능
 	public void publishSchoolVerificationMail(String to, String subject, String body) {
