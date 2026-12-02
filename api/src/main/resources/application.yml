@@ -73,6 +73,17 @@ mozip:
     # 공용 초대 링크 주소 앞부분 (프론트 주소)
     base-url: ${INVITE_BASE_URL:https://mo-zip.com/invite/}
 
+devtools:
+  # 개발 서버 회원가입 테스트용 고정 인증번호. 켜면 phone-prefix로 시작하는 번호, email-domain으로 끝나는 메일은
+  # 실제 발송 없이 code로 바로 인증됨 (그 외 번호/메일은 지금처럼 실제 발송)
+  test-verification:
+    enabled: false
+    code: "000000"
+    phone-prefix: ""
+    email-domain: ""
+    # 켤 수 있는 프로필 (그 외에서 켜면 앱 시작 실패, prod 추가 금지)
+    allowed-profiles: local, dev
+
 management:
   endpoints:
     web:

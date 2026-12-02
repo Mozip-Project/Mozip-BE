@@ -1,5 +1,6 @@
 # 개발 서버 환경 (DB, Redis, JWT_SECRET, CORS_ALLOWED_ORIGINS 등 접속 정보는 환경변수로 주입)
 # 인증 우회 켜기: AUTH_BYPASS_ENABLED=true (설정은 application.yml)
+# 회원가입 테스트용 고정 인증번호: 0100000XXXX 번호, 아무거나@test.mozip.dev 메일에 000000 입력 (설정은 아래)
 spring:
   datasource:
     url: ${DB_URL}
@@ -27,3 +28,9 @@ spring:
 graphql:
   # GraphiQL 자동완성, 프론트 codegen이 개발 서버 스키마를 사용하므로 허용 (기본값과 같지만 운영과 구분되게 명시)
   introspection-enabled: true
+
+devtools:
+  test-verification:
+    enabled: true
+    phone-prefix: "0100000"
+    email-domain: "test.mozip.dev"

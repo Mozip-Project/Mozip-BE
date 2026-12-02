@@ -118,7 +118,8 @@ public class SeedRunner implements ApplicationRunner {
 		return schoolRepository.findAll().stream()
 			.filter(school -> SeedFixtures.SCHOOL_NAME.equals(school.getName()))
 			.findFirst()
-			.orElseGet(() -> schoolRepository.save(School.create(SeedFixtures.SCHOOL_NAME, null)));
+			.orElseGet(() -> schoolRepository.save(
+				School.create(SeedFixtures.SCHOOL_NAME, SeedFixtures.SCHOOL_EMAIL_DOMAIN)));
 	}
 
 	// 지원서 제출은 학교 인증을 마친 회원만 할 수 있어 개발용 학교로 인증해 둠
