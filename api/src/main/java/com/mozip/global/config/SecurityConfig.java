@@ -51,7 +51,7 @@ public class SecurityConfig {
 		configuration.setAllowedOrigins(corsProperties.normalizedAllowedOrigins());
 		configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		configuration.setAllowedHeaders(allowedHeaders());
-		configuration.setExposedHeaders(List.of(TraceIdFilter.TRACE_ID_HEADER));
+		configuration.setExposedHeaders(List.of(TraceIdFilter.TRACE_ID_HEADER, HttpHeaders.RETRY_AFTER));
 		configuration.setAllowCredentials(true);
 		configuration.setMaxAge(Duration.ofHours(1));
 

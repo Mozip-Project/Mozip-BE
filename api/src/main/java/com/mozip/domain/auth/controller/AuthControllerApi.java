@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 
 // Swagger 문서용 어노테이션은 Controller 대신 ControllerApi 인터페이스에 작성
 @Tag(name = "Auth", description = "회원가입, 로그인, 토큰 재발급, 로그아웃 (토큰은 HttpOnly 쿠키로 주고받음)")
@@ -35,8 +36,8 @@ public interface AuthControllerApi {
 		(프론트엔드가 다른 주소라면 요청에 `credentials: 'include'`가 필요합니다.)
 		`accessTokenExpiresIn`은 액세스 토큰이 만료되기까지 남은 초입니다. 만료 전에 미리 재발급하려면 이 값으로 타이머를 잡으면 됩니다.""")
 	@SecurityRequirements
-	@ApiErrorCodes({"COMMON_400", "AUTH_001", "AUTH_005", "AUTH_006"})
-	ApiResponse<LoginResponse> login(LoginRequest request, HttpServletResponse response);
+	@ApiErrorCodes({"COMMON_400", "COMMON_429", "AUTH_001", "AUTH_005", "AUTH_006"})
+	ApiResponse<LoginResponse> login(LoginRequest request, HttpServletResponse response, HttpServletRequest servletRequest);
 
 	@Operation(summary = "토큰 재발급", description = """
 		`refresh_token` 쿠키로 새 액세스, 리프레시 토큰 쿠키를 발급합니다. 사용한 리프레시 토큰은 폐기됩니다.
