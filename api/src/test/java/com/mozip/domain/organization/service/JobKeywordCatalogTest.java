@@ -2,23 +2,48 @@ package com.mozip.domain.organization.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.HashSet;
-import java.util.Set;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.stream.IntStream;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.annotation.Transactional;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.organization.entity.JobCategory;
+import com.mozip.domain.organization.entity.JobKeyword;
+import com.mozip.domain.organization.repository.JobKeywordRepository;
 
+import jakarta.persistence.EntityManager;
+
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+@Transactional
 class JobKeywordCatalogTest {
 
-	private final ObjectMapper objectMapper = new ObjectMapper();
-	private final JobKeywordCatalog catalog = new JobKeywordCatalog(objectMapper);
+	@Autowired
+	private JobKeywordCatalog catalog;
+
+	@Autowired
+	private JobKeywordRepository jobKeywordRepository;
+
+	@Autowired
+	private EntityManager entityManager;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private DataSource dataSource;
 
 	@Test
 	@DisplayName("외부 접속 없이 IT, 의료, 디자인, 금융 직무를 후보로 찾는다")
@@ -57,28 +82,46 @@ class JobKeywordCatalogTest {
 	}
 
 	@Test
-	@DisplayName("배포 데이터에는 전체 21개 분류의 중복 없는 코드 매핑과 입력 가능한 키워드가 있다")
-	void validatesBundledSourceData() throws IOException {
-		try (InputStream input = new ClassPathResource("keywords/saramin-job-keywords.json").getInputStream()) {
-			JsonNode root = objectMapper.readTree(input);
-			assertThat(root.path("source").asString()).isEqualTo("https://oapi.saramin.co.kr/guide/code-table5");
-			assertThat(root.path("retrievedAt").asString()).matches("\\d{4}-\\d{2}-\\d{2}");
-			assertThat(root.path("categoryCount").asInt()).isEqualTo(21);
-			assertThat(root.path("keywords").size()).isEqualTo(2178);
-			Set<Integer> categories = new HashSet<>();
-			Set<String> codes = new HashSet<>();
-			Set<String> names = new HashSet<>();
-			for (JsonNode keyword : root.path("keywords")) {
-				categories.add(keyword.path("categoryCode").asInt());
-				assertThat(codes.add(keyword.path("categoryCode").asInt() + ":" + keyword.path("code").asInt())).isTrue();
-				assertThat(keyword.path("categoryName").asString()).isNotBlank();
-				String name = keyword.path("name").asString();
-				assertThat(name).isNotBlank().hasSizeLessThanOrEqualTo(20);
-				names.add(name);
-			}
-			assertThat(categories).containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(2, 22).boxed().toList());
-			assertThat(names).hasSize(2015);
+	@DisplayName("DDL로 전체 21개 분류와 코드 매핑 2178개를 DB에 적재한다")
+	void validatesSeededDatabase() {
+		assertThat(jdbcTemplate.queryForList("select code from job_categories order by code", Integer.class))
+			.containsExactlyElementsOf(IntStream.rangeClosed(2, 22).boxed().toList());
+		assertThat(jobKeywordRepository.count()).isEqualTo(2178);
+		assertThat(jdbcTemplate.queryForObject("select count(distinct lower(keyword)) from job_keywords", Integer.class))
+			.isEqualTo(2015);
+		assertThat(jdbcTemplate.queryForObject("select max(length(keyword)) from job_keywords", Integer.class))
+			.isLessThanOrEqualTo(20);
+		assertThat(jdbcTemplate.queryForObject("select k.keyword from job_keywords k join job_categories c "
+			+ "on c.id = k.category_id where c.code = 2 and k.code = 84", String.class)).isEqualTo("백엔드/서버개발");
+	}
+
+	@Test
+	@DisplayName("DB에 추가한 키워드가 재시작 없이 검색되고 특수문자도 그대로 검색한다")
+	void queriesLiveDatabaseAndEscapesPatterns() {
+		assertThat(catalog.suggest("새직무", 10)).isEmpty();
+		JobCategory category = JobCategory.create(9999, "테스트 분류");
+		entityManager.persist(category);
+		jobKeywordRepository.saveAndFlush(JobKeyword.create(category, 1, "새직무%_!"));
+		jobKeywordRepository.saveAndFlush(JobKeyword.create(category, 2, "새직무다른항목"));
+		assertThat(catalog.suggest("새직무%_!", 10)).containsExactly("새직무%_!");
+	}
+
+	@Test
+	@DisplayName("초기 적재 SQL을 다시 실행해도 ID를 유지하며 코드별 명칭을 갱신한다")
+	void reappliesSeedWithoutDuplicatingRows() {
+		Long id = jdbcTemplate.queryForObject("select id from job_keywords where code = 84", Long.class);
+		jdbcTemplate.update("update job_keywords set keyword = '이전 이름' where id = ?", id);
+		Path root = Path.of("").toAbsolutePath();
+		while (root != null && !Files.isDirectory(root.resolve("db/ddl"))) {
+			root = root.getParent();
 		}
+		assertThat(root).isNotNull();
+		new ResourceDatabasePopulator(new FileSystemResource(root.resolve("db/ddl/187_job_keyword_catalog.sql")))
+			.execute(dataSource);
+		assertThat(jobKeywordRepository.count()).isEqualTo(2178);
+		assertThat(jdbcTemplate.queryForObject("select count(*) from job_categories", Integer.class)).isEqualTo(21);
+		assertThat(jdbcTemplate.queryForObject("select keyword from job_keywords where id = ?", String.class, id))
+			.isEqualTo("백엔드/서버개발");
 	}
 
 }

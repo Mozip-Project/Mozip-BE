@@ -1,7 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
-from crawl import CodeTableParser, crawl, parse_keywords
+from crawl import DEFAULT_OUTPUT, CodeTableParser, crawl, parse_keywords, render_seed_sql, write_seed_sql
 
 
 class CodeTableTest(unittest.TestCase):
@@ -42,6 +45,37 @@ class CodeTableTest(unittest.TestCase):
     def test_does_not_accept_partial_category_navigation(self):
         with self.assertRaises(ValueError):
             crawl(lambda category: SimpleNamespace(categories={2}, rows=[["2", "IT", "84", "서버"]]))
+
+    def test_seed_sql_escapes_names_and_does_not_delete_existing_tags(self):
+        catalog = {"retrievedAt": "2026-12-02", "keywords": [
+            {"categoryCode": 2, "categoryName": "IT's", "code": 84, "name": "a\\b'c"}]}
+        sql = render_seed_sql(catalog)
+        self.assertIn("(2, E'IT''s', now(), now())", sql)
+        self.assertIn("(2, 84, E'a\\\\b''c')", sql)
+        self.assertIn("on conflict (category_id, code) do update", sql)
+        self.assertNotIn("delete", sql.lower())
+        self.assertNotIn("organization_keywords", sql)
+
+    def test_seed_sql_refuses_to_overwrite_migrations(self):
+        catalog = {"retrievedAt": "2026-12-02", "keywords": [
+            {"categoryCode": 2, "categoryName": "IT", "code": 84, "name": "서버"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "187_job_keyword_catalog.sql"
+            write_seed_sql(path, catalog)
+            original = path.read_bytes()
+            with self.assertRaises(FileExistsError):
+                write_seed_sql(path, catalog)
+            self.assertEqual(original, path.read_bytes())
+
+    def test_initial_migration_preserves_every_crawled_mapping(self):
+        catalog = json.loads(DEFAULT_OUTPUT.read_text(encoding="utf-8"))
+        self.assertEqual(21, catalog["categoryCount"])
+        self.assertEqual(2178, len(catalog["keywords"]))
+        codes = {(row["categoryCode"], row["code"]) for row in catalog["keywords"]}
+        self.assertEqual(2178, len(codes))
+        self.assertEqual(2015, len({row["name"].lower() for row in catalog["keywords"]}))
+        migration = Path(__file__).resolve().parents[2] / "db/ddl/187_job_keyword_catalog.sql"
+        self.assertTrue(migration.read_text(encoding="utf-8").endswith(render_seed_sql(catalog)))
 
 
 if __name__ == "__main__":
