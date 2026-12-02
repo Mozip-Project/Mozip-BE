@@ -94,6 +94,10 @@ logging:
   pattern:
     # 모든 로그 줄에 traceId 출력 (TraceIdFilter가 MDC에 넣은 값)
     correlation: "[%X{traceId:-}] "
+  level:
+    # 포트로 HTTP가 아닌 바이트(TLS 핸드셰이크 등)가 들어와 요청 줄을 못 읽을 때 Tomcat이 남기는 로그. 인터넷에 열린
+    # 포트라면 스캐너가 보내는 정상적인 잡음이라 애플리케이션에는 영향 없음. WARN으로만 남김
+    org.apache.coyote.http11: warn
 
 ---
 # 배포 환경은 로그를 한 줄 JSON으로 출력 (Loki에서 traceId, operationName, errorCodes로 검색). local은 위 패턴 그대로
