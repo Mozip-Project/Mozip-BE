@@ -16,6 +16,8 @@ import com.mozip.domain.posting.entity.QuestionType;
 public final class SeedFixtures {
 
 	public static final String ORGANIZATION_NAME = "개발용 단체";
+	// 개발용 단체는 메일 인증 없이 만들도록 SeedRunner가 인증 완료 표시를 먼저 남김
+	public static final String ORGANIZATION_EMAIL = "seed-organization@mozip.dev";
 	public static final String SCHOOL_NAME = "개발용 대학교";
 	public static final String POSTING_TITLE = "개발용 모집 공고";
 
@@ -32,7 +34,7 @@ public final class SeedFixtures {
 	// 학교 데이터 없이 만들 수 있는 연합 동아리
 	public static CreateOrganizationInput createOrganizationInput() {
 		return new CreateOrganizationInput(ORGANIZATION_NAME, OrganizationType.CLUB, null, OrganizationScope.UNION,
-			null, false, null, null);
+			null, false, null, null, ORGANIZATION_EMAIL);
 	}
 
 	// 개발용 회원(MockRole) 전화번호 01000000001~3과 겹치지 않는 대역

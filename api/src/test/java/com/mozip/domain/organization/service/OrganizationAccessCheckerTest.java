@@ -14,12 +14,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
@@ -34,6 +35,9 @@ class OrganizationAccessCheckerTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private UserRepository userRepository;
@@ -51,8 +55,8 @@ class OrganizationAccessCheckerTest {
 		representative = userRepository.save(User.create("01099990001", "encoded", "대표자", false, LocalDateTime.now()));
 		operator = userRepository.save(User.create("01099990003", "encoded", "운영진", false, LocalDateTime.now()));
 		outsider = userRepository.save(User.create("01099990002", "encoded", "외부인", false, LocalDateTime.now()));
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		memberRepository.save(Member.create(organization, operator, null, MemberRole.OPERATOR));
 	}
 
@@ -96,7 +100,7 @@ class OrganizationAccessCheckerTest {
 		Organization found = accessChecker.getOrganization(organization.getId());
 
 		assertThat(found.getId()).isEqualTo(organization.getId());
-		assertThat(found.getName()).isEqualTo(SeedFixtures.ORGANIZATION_NAME);
+		assertThat(found.getName()).isEqualTo(organization.getName());
 	}
 
 	@Test

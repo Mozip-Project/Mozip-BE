@@ -23,11 +23,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
@@ -46,6 +47,9 @@ class RepresentativeTransferConcurrencyTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private UserRepository userRepository;
@@ -78,8 +82,8 @@ class RepresentativeTransferConcurrencyTest {
 	void removeWaitsForApprove() throws Exception {
 		representative = saveUser("대표자");
 		operator = saveUser("운영진");
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		Member operatorMember = memberRepository.save(Member.create(organization, operator, null, MemberRole.OPERATOR));
 		Long transferId = transferService.request(representative.getId(), operatorMember.getId()).getId();
 

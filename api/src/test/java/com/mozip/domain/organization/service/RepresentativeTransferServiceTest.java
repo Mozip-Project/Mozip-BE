@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -25,6 +25,7 @@ import com.mozip.domain.organization.exception.MemberErrorCode;
 import com.mozip.domain.organization.exception.MemberInputReason;
 import com.mozip.domain.organization.exception.MemberReason;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
@@ -41,6 +42,9 @@ class RepresentativeTransferServiceTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private MemberService memberService;
@@ -61,8 +65,8 @@ class RepresentativeTransferServiceTest {
 	void setUp() {
 		representative = saveUser();
 		operator = saveUser();
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		representativeMember = memberRepository.findByOrganizationIdAndUserIdAndRoleAndLeftAtIsNull(
 			organization.getId(), representative.getId(), MemberRole.REPRESENTATIVE).orElseThrow();
 		operatorMember = memberRepository.save(Member.create(organization, operator, null, MemberRole.OPERATOR));

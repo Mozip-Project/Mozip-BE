@@ -16,7 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -24,6 +24,7 @@ import com.mozip.domain.organization.exception.MemberErrorCode;
 import com.mozip.domain.organization.exception.MemberReason;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.Authority;
 import com.mozip.domain.user.entity.Role;
 import com.mozip.domain.user.entity.User;
@@ -41,6 +42,9 @@ class MemberServiceTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private OrganizationAccessChecker accessChecker;
@@ -66,8 +70,8 @@ class MemberServiceTest {
 		representative = userRepository.save(User.create("01099990021", "encoded", "대표자", false, LocalDateTime.now()));
 		operator = userRepository.save(User.create("01099990022", "encoded", "운영진", false, LocalDateTime.now()));
 		outsider = userRepository.save(User.create("01099990023", "encoded", "외부인", false, LocalDateTime.now()));
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		representativeMember = memberRepository.findAllByUserIdAndLeftAtIsNull(representative.getId()).getFirst();
 		operatorMember = memberRepository.save(Member.create(organization, operator, null, MemberRole.OPERATOR));
 	}
@@ -122,7 +126,8 @@ class MemberServiceTest {
 		User dual = userRepository.save(User.of("01099990025", "encoded", "두 단체 운영진", Authority.USER, Role.OPERATOR,
 			false, LocalDateTime.now()));
 		Member dualMember = memberRepository.save(Member.create(organization, dual, null, MemberRole.OPERATOR));
-		organizationService.createOrganization(dual.getId(), SeedFixtures.createOrganizationInput());
+		OrganizationTestFixtures.create(organizationService, emailCodeRepository, dual.getId(),
+			OrganizationTestFixtures.unionClub());
 
 		memberService.removeMember(representative.getId(), dualMember.getId());
 

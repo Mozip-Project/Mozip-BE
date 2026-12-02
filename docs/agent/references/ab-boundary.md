@@ -116,6 +116,9 @@
     `RedisEmailVerificationCodeStore`(namespace로 키를 나누는 범용 구현)로 공통화돼 있음. `SchoolEmailVerificationCodeRepository`는
     `namespace="school"`로 위임만 함. 단체 메일 인증처럼 같은 "메일 발송 → 코드 확인" 패턴이 필요하면 이 인터페이스를
     다른 namespace로 재사용하면 됨(실제 메일 발송과 발송 상태 추적은 도메인마다 달라서 포함 안 함)
+  - 단체 메일 인증(#161)이 이 인터페이스를 `namespace="organization"`으로 재사용함
+    (`OrganizationEmailVerificationCodeRepository`). 메일은 A의 `MailTaskPublisher.publishSendMail`(Stream, 재시도 있음)로 보냄.
+    학교 인증처럼 발송 상태를 따로 추적하지는 않음
 - #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
   - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
     `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`

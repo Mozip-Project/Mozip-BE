@@ -2,6 +2,7 @@ package com.mozip.domain.organization.service;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
+import com.mozip.domain.organization.dto.OrganizationRegistration;
+import com.mozip.domain.organization.dto.ResubmitOrganizationInput;
 import com.mozip.domain.organization.dto.UpdateOrganizationInput;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
@@ -26,6 +29,7 @@ import com.mozip.domain.organization.entity.OrganizationLink;
 import com.mozip.domain.organization.entity.OrganizationLinkType;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
+import com.mozip.domain.organization.exception.OrganizationConflictReason;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.exception.OrganizationInputReason;
 import com.mozip.domain.organization.repository.MemberRepository;
@@ -53,6 +57,8 @@ public class OrganizationService {
 	// 키워드와 링크 컬럼 길이 (DDL과 같음)
 	private static final int KEYWORD_MAX_LENGTH = 20;
 	private static final int LINK_MAX_LENGTH = 500;
+	// 단체 id는 1부터라 0을 넘기면 아무 단체도 빼지 않음
+	private static final long NO_ORGANIZATION = 0L;
 
 	private final OrganizationRepository organizationRepository;
 	private final MemberRepository memberRepository;
@@ -63,6 +69,7 @@ public class OrganizationService {
 	private final SchoolRepository schoolRepository;
 	private final SubscriptionService subscriptionService;
 	private final ApplicationEventPublisher eventPublisher;
+	private final OrganizationEmailVerificationService emailVerificationService;
 
 	@Transactional
 	public Organization updateLogo(Long organizationId, String fileKey, Long requesterId) {
@@ -79,21 +86,89 @@ public class OrganizationService {
 	}
 
 	// 단체를 만들고 호출자를 대표자로 등록, 같은 요청이 두 번 오면 단체가 두 개 생김 (중복 제출은 프론트에서 막음)
+	// 이름 중복과 메일 중복은 미승인 단체를 빼고 검사하며, 메일은 10분 안에 인증을 마친 것만 받음
 	@Transactional
 	public Organization createOrganization(Long userId, CreateOrganizationInput input) {
 		validate(input);
+		String name = input.name().strip();
+		String email = emailVerificationService.normalize(input.email());
+		requireNameAvailable(name, null);
+		emailVerificationService.requireNotUsed(email, null);
+		emailVerificationService.requireConfirmed(email);
 		User user = userRepository.findById(userId)
 			.orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND).addContext("userId", userId));
 		School school = findSchool(input.schoolId());
-		Organization organization = organizationRepository.save(Organization.create(input.name(), input.type(),
-			input.councilLevel(), input.scope(), school, input.noTeam(), input.proofLink(), input.proofFileUrl()));
+		Organization organization = organizationRepository.save(Organization.create(name, input.type(),
+			input.councilLevel(), input.scope(), school, input.noTeam(), input.proofLink(), input.proofFileUrl(),
+			email));
 		memberRepository.save(Member.create(organization, user, null, MemberRole.REPRESENTATIVE));
 		subscriptionService.startFreeTrial(organization.getId());
+		emailVerificationService.consumeAfterCommit(email);
 		// 커밋 후 운영팀 디스코드에 심사 요청을 보냄 (리스너 실패는 단체 생성에 영향 없음)
-		eventPublisher.publishEvent(new OrganizationCreatedEvent(organization.getId(), organization.getName(),
-			organization.getType(), organization.getCouncilLevel(), organization.getScope(),
-			school == null ? null : school.getName(), user.getId(), user.getName(), organization.getProofLink(),
-			organization.getProofFileUrl()));
+		publishReviewRequest(organization, user, null);
+		return organization;
+	}
+
+	// 미승인된 단체의 등록 정보를 고쳐 다시 심사 대기로 돌림, 대표자만 가능
+	// 메일을 바꾸면 새 메일은 인증을 마쳐야 하고, 저장된 메일 그대로면 다시 인증하지 않음
+	@Transactional
+	public Organization resubmitOrganization(Long userId, Long organizationId, ResubmitOrganizationInput input) {
+		organizationRepository.lockById(organizationId);
+		Organization organization = getOrganization(organizationId);
+		requireRepresentative(userId, organizationId);
+		if (!organization.isRejected()) {
+			throw new BusinessException(OrganizationErrorCode.CONFLICT, OrganizationConflictReason.NOT_REJECTED)
+				.addContext("organizationId", organizationId)
+				.addContext("reviewStatus", organization.getReviewStatus());
+		}
+		validate(input);
+		String name = input.name().strip();
+		String email = emailVerificationService.normalize(input.email());
+		boolean emailChanged = !email.equalsIgnoreCase(organization.getEmail());
+		requireNameAvailable(name, organizationId);
+		emailVerificationService.requireNotUsed(email, organizationId);
+		if (emailChanged) {
+			emailVerificationService.requireConfirmed(email);
+		}
+		School school = findSchool(input.schoolId());
+		String previousRejectReason = organization.getRejectReason();
+		organization.resubmit(name, input.type(), input.councilLevel(), input.scope(), school, email,
+			input.proofLink(), input.proofFileUrl());
+		if (emailChanged) {
+			emailVerificationService.consumeAfterCommit(email);
+		}
+		User representative = userRepository.findById(userId)
+			.orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND).addContext("userId", userId));
+		publishReviewRequest(organization, representative, previousRejectReason);
+		return organization;
+	}
+
+	// 단체 이름을 쓸 수 있으면 true. 앞뒤 공백을 지우고 대소문자를 무시해 전체 단체와 비교하고 미승인 단체 이름은 다시 쓸 수 있음
+	public boolean isNameAvailable(String name) {
+		String stripped = name == null ? "" : name.strip();
+		if (stripped.isEmpty() || stripped.length() > Organization.NAME_MAX_LENGTH) {
+			return false;
+		}
+		return !organizationRepository.existsByNormalizedName(stripped.toLowerCase(Locale.ROOT),
+			ReviewStatus.REJECTED, NO_ORGANIZATION);
+	}
+
+	// 개설 완료(승인) 안내를 봤다고 기록, 소속 운영진만 (아니면 COMMON_403). 이미 봤으면 처음 본 시각을 그대로 둠
+	@Transactional
+	public Organization markApprovalNoticeSeen(Long userId, Long organizationId) {
+		organizationRepository.lockById(organizationId);
+		Organization organization = getOrganization(organizationId);
+		if (!memberRepository.existsByOrganizationIdAndUserIdAndLeftAtIsNull(organizationId, userId)) {
+			throw new BusinessException(CommonErrorCode.FORBIDDEN)
+				.addContext("organizationId", organizationId)
+				.addContext("userId", userId);
+		}
+		if (!organization.isApproved()) {
+			throw new BusinessException(OrganizationErrorCode.CONFLICT, OrganizationConflictReason.NOT_APPROVED)
+				.addContext("organizationId", organizationId)
+				.addContext("reviewStatus", organization.getReviewStatus());
+		}
+		organization.markApprovalNoticeSeen(LocalDateTime.now());
 		return organization;
 	}
 
@@ -171,11 +246,9 @@ public class OrganizationService {
 		return Set.copyOf(memberRepository.findOrganizationIdsByUserIdAndOrganizationIn(userId, organizations));
 	}
 
-	private static void validate(CreateOrganizationInput input) {
+	// 학생회 세부 구분은 학생회에만 넣을 수 있고 학생회도 비워 둘 수 있음
+	private static void validate(OrganizationRegistration input) {
 		boolean council = input.type() == OrganizationType.STUDENT_COUNCIL;
-		if (council && input.councilLevel() == null) {
-			throw invalid(OrganizationInputReason.COUNCIL_LEVEL_REQUIRED);
-		}
 		if (!council && input.councilLevel() != null) {
 			throw invalid(OrganizationInputReason.COUNCIL_LEVEL_NOT_ALLOWED);
 		}
@@ -186,6 +259,33 @@ public class OrganizationService {
 		if (!union && input.schoolId() == null) {
 			throw invalid(OrganizationInputReason.SCHOOL_REQUIRED);
 		}
+	}
+
+	// 미승인되지 않은 다른 단체가 같은 이름을 쓰면 ORG_409 NAME_DUPLICATED
+	private void requireNameAvailable(String name, Long excludedOrganizationId) {
+		if (organizationRepository.existsByNormalizedName(name.toLowerCase(Locale.ROOT), ReviewStatus.REJECTED,
+			excludedOrganizationId == null ? NO_ORGANIZATION : excludedOrganizationId)) {
+			throw new BusinessException(OrganizationErrorCode.CONFLICT, OrganizationConflictReason.NAME_DUPLICATED)
+				.addContext("name", name);
+		}
+	}
+
+	private void requireRepresentative(Long userId, Long organizationId) {
+		if (!memberRepository.existsByOrganizationIdAndUserIdAndRoleAndLeftAtIsNull(organizationId, userId,
+			MemberRole.REPRESENTATIVE)) {
+			throw new BusinessException(CommonErrorCode.FORBIDDEN)
+				.addContext("organizationId", organizationId)
+				.addContext("userId", userId);
+		}
+	}
+
+	private void publishReviewRequest(Organization organization, User representative, String previousRejectReason) {
+		School school = organization.getSchool();
+		eventPublisher.publishEvent(new OrganizationReviewRequestedEvent(organization.getId(), organization.getName(),
+			organization.getType(), organization.getCouncilLevel(), organization.getScope(),
+			school == null ? null : school.getName(), representative.getId(), representative.getName(),
+			organization.getEmail(), organization.getProofLink(), organization.getProofFileUrl(),
+			previousRejectReason));
 	}
 
 	// 학생회가 아니면 활동 분야 1개 이상, 학생회는 활동 분야 없음
