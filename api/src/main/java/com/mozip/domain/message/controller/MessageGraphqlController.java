@@ -14,6 +14,7 @@ import org.springframework.stereotype.Controller;
 
 import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.repository.ApplicationRepository;
+import com.mozip.domain.message.dto.NoticeRecipientType;
 import com.mozip.domain.message.dto.ResultMessages;
 import com.mozip.domain.message.entity.Message;
 import com.mozip.domain.message.entity.MessageDelivery;
@@ -55,6 +56,12 @@ public class MessageGraphqlController {
 	public ResultMessages sendMessages(@Argument Long postingId, @Argument MessageType type,
 		@Argument List<MessageTarget> targets, @AuthenticationPrincipal AuthUser authUser) {
 		return messageService.send(authUser.userId(), postingId, type, targets);
+	}
+
+	@MutationMapping
+	public Message sendNotice(@Argument Long postingId, @Argument NoticeRecipientType recipientType,
+		@Argument String subject, @Argument String body, @AuthenticationPrincipal AuthUser authUser) {
+		return messageService.sendNotice(authUser.userId(), postingId, recipientType.toMessageTarget(), subject, body);
 	}
 
 	@BatchMapping(typeName = "Message", field = "posting")

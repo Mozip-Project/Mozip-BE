@@ -16,7 +16,11 @@ import com.mozip.domain.posting.entity.QuestionType;
 public final class SeedFixtures {
 
 	public static final String ORGANIZATION_NAME = "개발용 단체";
+	// 개발용 단체는 메일 인증 없이 만들도록 SeedRunner가 인증 완료 표시를 먼저 남김
+	public static final String ORGANIZATION_EMAIL = "seed-organization@mozip.dev";
 	public static final String SCHOOL_NAME = "개발용 대학교";
+	// 프론트가 개발 서버에서 이 도메인의 메일로 학교 인증을 테스트함 (devtools.test-verification.email-domain과 맞춤)
+	public static final String SCHOOL_EMAIL_DOMAIN = "test.mozip.dev";
 	public static final String POSTING_TITLE = "개발용 모집 공고";
 
 	public static final String DEVELOPER_POSITION_NAME = "개발";
@@ -32,7 +36,7 @@ public final class SeedFixtures {
 	// 학교 데이터 없이 만들 수 있는 연합 동아리
 	public static CreateOrganizationInput createOrganizationInput() {
 		return new CreateOrganizationInput(ORGANIZATION_NAME, OrganizationType.CLUB, null, OrganizationScope.UNION,
-			null, false, null, null);
+			null, false, null, null, ORGANIZATION_EMAIL);
 	}
 
 	// 개발용 회원(MockRole) 전화번호 01000000001~3과 겹치지 않는 대역
@@ -49,7 +53,7 @@ public final class SeedFixtures {
 			false, List.of(new PositionInput(null, DEVELOPER_POSITION_NAME, 3, 0),
 				new PositionInput(null, DESIGNER_POSITION_NAME, 2, 1)),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, false);
 	}
 
 	// 공통 문항 2개와 개발 포지션 문항 1개. 문항별 점수를 쓰는 공고로 둠
@@ -62,7 +66,8 @@ public final class SeedFixtures {
 				new QuestionInput(null, QuestionType.TEXT, "지원 동기를 적어 주세요", null, true, 500, null, 0),
 				new QuestionInput(null, QuestionType.TEXT, "함께 해 본 활동을 적어 주세요", null, true, 500, null, 1),
 				new QuestionInput(developerPositionId, QuestionType.TEXT, "써 본 기술을 적어 주세요", null, true, 500,
-					null, 2)));
+					null, 2)),
+			null);
 	}
 
 }

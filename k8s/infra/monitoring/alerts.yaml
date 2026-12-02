@@ -183,14 +183,14 @@ groups:
     - refId: A
       queryType: instant
       relativeTimeRange:
-        from: 900
+        from: 86400
         to: 0
       datasourceUid: loki
       model:
         datasource:
           type: loki
           uid: loki
-        expr: absent_over_time({job="kubernetes-pods",namespace="mozip-dev",app="mozip-api"}[15m])
+        expr: absent_over_time({job="kubernetes-pods",namespace="mozip-dev",app="mozip-api"}[24h])
         instant: true
         queryType: instant
         refId: A
@@ -223,8 +223,8 @@ groups:
     execErrState: Error
     for: 5m
     annotations:
-      summary: mozip-dev API 로그가 15분 이상 없습니다
-      description: 헬스 체크는 앱 로그에서 제외됩니다. 정상적인 무트래픽 상태에서도 발생할 수 있으며 서버 다운을 확정하지 않습니다.
+      summary: mozip-dev API 로그가 24시간 이상 없습니다
+      description: dev는 트래픽이 적어 기준을 24시간으로 둡니다. 헬스 체크는 앱 로그에서 제외되며 서버 다운을 확정하지 않습니다.
         API 상태, 최근 트래픽, Alloy와 Loki 수집 상태를 함께 확인하세요.
       __dashboardUid__: mozip-logs
       __panelId__: '2'

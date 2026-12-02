@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.application.entity.ApplicationStatus;
 import com.mozip.domain.application.repository.ApplicationRepository;
+import com.mozip.domain.evaluation.repository.ReviewerRepository;
 import com.mozip.domain.evaluation.service.PostingResultChecker;
 import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.service.FileService;
@@ -82,6 +83,7 @@ public class PostingService {
 	private final PostingImageRepository postingImageRepository;
 	private final InterviewTimeRangeRepository interviewTimeRangeRepository;
 	private final InterviewQuestionRepository interviewQuestionRepository;
+	private final ReviewerRepository reviewerRepository;
 	private final ScrapRepository scrapRepository;
 	private final ReportRepository reportRepository;
 	private final TeamRepository teamRepository;
@@ -430,6 +432,8 @@ public class PostingService {
 
 		questionRepository.deleteAllByPosting(posting);
 		interviewQuestionRepository.deleteAllByPosting(posting);
+		// 게시 뒤 DRAFT로 되돌린 공고에 서류 평가자가 남아 있으면 FK(fk_reviewers_posting_id) 위반으로 500이 남
+		reviewerRepository.deleteAllByPosting(posting);
 		interviewTimeRangeRepository.deleteAllByPosting(posting);
 		positionRepository.deleteAllByPosting(posting);
 		postingImageRepository.deleteAllByPosting(posting);
@@ -561,6 +565,9 @@ public class PostingService {
 			resolve(input.activityEndedOn(), posting.getActivityEndedOn()),
 			orElse(input.recruitStartAt(), posting.getRecruitStartAt()),
 			orElse(input.recruitEndAt(), posting.getRecruitEndAt()));
+		if (input.profilePhotoRequired() != null) {
+			posting.changeProfilePhotoRequired(input.profilePhotoRequired());
+		}
 		if (input.images() != null) {
 			replaceImages(posting, input.images());
 		}
@@ -808,7 +815,8 @@ public class PostingService {
 	private static boolean touchesBasicStep(PostingDraftInput input) {
 		return input.title() != null || input.content() != null || !input.semester().isOmitted()
 			|| !input.region().isOmitted() || !input.fee().isOmitted() || input.allowEnrolled() != null
-			|| input.allowOnLeave() != null || !input.eligibilityNote().isOmitted()
+			|| input.allowOnLeave() != null || input.profilePhotoRequired() != null
+			|| !input.eligibilityNote().isOmitted()
 			|| !input.activityStartedOn().isOmitted() || !input.activityEndedOn().isOmitted()
 			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null;
 	}

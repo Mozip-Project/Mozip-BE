@@ -145,6 +145,23 @@ public class ApplicationGraphqlController {
 				: attachment.getUrl()), Map::putAll);
 	}
 
+	// 이어 쓰기 저장 때 AttachmentInput.url에 그대로 다시 보낼 수 있게 fileKey 자체도 내려줌 (url은 presigned GET URL로 바뀌어서 못 씀)
+	@SchemaMapping(typeName = "Attachment", field = "fileKey")
+	public String attachmentFileKey(Attachment attachment) {
+		return attachment.getType() == AttachmentType.FILE ? attachment.getUrl() : null;
+	}
+
+	@SchemaMapping(typeName = "Application", field = "profileImageUrl")
+	public String applicationProfileImageUrl(Application application) {
+		String fileKey = application.getProfileImageKey();
+		return fileKey == null ? null : fileService.presignGet(fileKey);
+	}
+
+	@SchemaMapping(typeName = "Application", field = "profileImageFileKey")
+	public String applicationProfileImageFileKey(Application application) {
+		return application.getProfileImageKey();
+	}
+
 	private Map<Long, PostingStatus> postingStatusByPostingId(List<Application> applications) {
 		List<Long> postingIds = applications.stream().map(a -> a.getPosting().getId()).distinct().toList();
 		return postingRepository.findAllById(postingIds).stream()

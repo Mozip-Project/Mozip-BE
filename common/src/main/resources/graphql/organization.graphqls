@@ -72,7 +72,7 @@ type Organization {
     "변경 요청 이름 (관리자 확인 후 반영)"
     pendingName: String
     type: OrganizationType!
-    "학생회가 아니면 null"
+    "학생회가 아니면 null. 학생회도 세부 구분 없이 등록했으면 null"
     councilLevel: CouncilLevel
     scope: OrganizationScope!
     "연합이면 null"
@@ -82,7 +82,7 @@ type Organization {
     "한 줄 소개"
     tagline: String
     description: String
-    "단체 메일"
+    "단체 메일. 등록할 때 인증한 메일이 들어가고 소문자로 저장됨"
     email: String
     noTeam: Boolean!
     "심사 증빙. 소속 운영진에게만 보이고 그 외에는 null"
@@ -92,6 +92,8 @@ type Organization {
     reviewStatus: ReviewStatus!
     "미승인 사유. REJECTED일 때만 값이 있고 소속 운영진에게만 보인다. 그 외에는 null"
     rejectReason: String
+    "개설 완료(승인) 안내를 처음 확인한 시각. 아직 안 봤으면 null. 소속 운영진에게만 보이고 그 외에는 null"
+    approvalNoticeSeenAt: DateTime
     trialEndsAt: DateTime
     "유료 기능 사용 가능 기한"
     packageEndsAt: DateTime
@@ -192,9 +194,10 @@ input UpdateOrganizationLogoInput {
 }
 
 input CreateOrganizationInput {
+    "1~50자, 앞뒤 공백은 지우고 저장. 미승인되지 않은 단체와 겹치면 ORG_409 (reason NAME_DUPLICATED). 대소문자는 무시하고 비교"
     name: String!
     type: OrganizationType!
-    "학생회면 필수, 그 외 단체는 넣으면 COMMON_400 (reason COUNCIL_LEVEL_NOT_ALLOWED)"
+    "학생회는 선택, 그 외 단체는 넣으면 COMMON_400 (reason COUNCIL_LEVEL_NOT_ALLOWED)"
     councilLevel: CouncilLevel
     scope: OrganizationScope!
     "교내면 필수, 연합이면 넣으면 COMMON_400 (reason SCHOOL_NOT_ALLOWED)"
@@ -202,6 +205,21 @@ input CreateOrganizationInput {
     noTeam: Boolean! = false
     proofLink: String
     proofFileUrl: String
+    "verifyOrganizationEmail로 10분 안에 인증한 메일. 인증 전이거나 10분이 지났으면 COMMON_400 (reason EMAIL_NOT_VERIFIED), 미승인되지 않은 단체가 쓰는 메일이면 ORG_409 (reason EMAIL_ALREADY_USED)"
+    email: String!
+}
+
+"미승인 단체 재등록 입력. 규칙은 CreateOrganizationInput과 같고 팀 사용 여부(noTeam)는 바꾸지 않음"
+input ResubmitOrganizationInput {
+    name: String!
+    type: OrganizationType!
+    councilLevel: CouncilLevel
+    scope: OrganizationScope!
+    schoolId: ID
+    proofLink: String
+    proofFileUrl: String
+    "지금 저장된 단체 메일과 같으면 다시 인증하지 않음. 바꾸면 새 메일을 verifyOrganizationEmail로 인증해야 함"
+    email: String!
 }
 
 "단체 프로필 수정 입력. 단체명은 바꿀 수 없음 (관리자 문의). 키워드/분야/링크는 보낸 목록으로 전체 교체. 로고는 updateOrganizationLogo로 따로 바꿈"
@@ -233,13 +251,23 @@ extend type Query {
     keywordSuggestions(prefix: String!): [String!]!
     "운영진 관리 표. 그 단체 운영진만 조회 가능 (아니면 COMMON_403), 없으면 ORG_404. 내보내진 운영진은 빼고 대표자 먼저, 그 뒤 합류일 오름차순"
     members(organizationId: ID!): [Member!]!
+    "단체 이름을 쓸 수 있으면 true. 앞뒤 공백을 지우고 대소문자를 무시해 전체 단체와 비교하며 미승인 단체 이름은 다시 쓸 수 있음. 비었거나 50자를 넘으면 false"
+    organizationNameAvailable(name: String!): Boolean!
 }
 
 extend type Mutation {
     "단체 로고를 변경합니다. fileKey는 파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=ORG_LOGO)으로 받아 S3에 업로드를 마친 값입니다."
     updateOrganizationLogo(input: UpdateOrganizationLogoInput!): Organization!
-    "단체를 만들고 호출자를 대표자로 등록, 심사 상태는 PENDING"
+    "단체 메일 인증번호 발송. 6자리, 5분 유효, 60초 안에 다시 요청하면 ORG_429. 새로 요청하면 이전 인증번호와 인증 완료 상태는 지워짐. 메일 형식이 틀리면 COMMON_400 (reason EMAIL_INVALID), 미승인되지 않은 단체가 쓰는 메일이면 ORG_409 (reason EMAIL_ALREADY_USED). true는 발송 작업이 접수됐다는 뜻"
+    requestOrganizationEmailVerification(email: String!): Boolean!
+    "단체 메일 인증번호 확인. 맞으면 true이고 10분 안에 createOrganization이나 resubmitOrganization을 호출해야 함. 틀리거나 만료됐으면 false, 5번 틀리면 만료됨. 이미 인증을 마친 메일이면 ORG_409 (reason EMAIL_ALREADY_CONFIRMED)"
+    verifyOrganizationEmail(email: String!, code: String!): Boolean!
+    "단체를 만들고 호출자를 대표자로 등록, 심사 상태는 PENDING. 운영팀 디스코드에 심사 요청이 감"
     createOrganization(input: CreateOrganizationInput!): Organization!
+    "미승인된 단체의 등록 정보를 고쳐 다시 심사 요청, 대표자만 (아니면 COMMON_403). 없으면 ORG_404, 미승인 상태가 아니면 ORG_409 (reason NOT_REJECTED). 심사 상태는 PENDING이 되고 rejectReason은 지워짐. 운영팀 디스코드에 이전 사유와 함께 재심사 요청이 감"
+    resubmitOrganization(id: ID!, input: ResubmitOrganizationInput!): Organization!
+    "개설 완료(승인) 안내를 봤다고 기록, 소속 운영진만 (아니면 COMMON_403). 없으면 ORG_404, 승인 전이면 ORG_409 (reason NOT_APPROVED). 이미 봤으면 처음 본 시각을 그대로 둠"
+    markApprovalNoticeSeen(organizationId: ID!): Organization!
     "단체 프로필 수정, 그 단체의 운영진만 가능 (아니면 COMMON_403). 없으면 ORG_404"
     updateOrganization(id: ID!, input: UpdateOrganizationInput!): Organization!
     "운영진 내보내기, 대표자만 가능 (아니면 COMMON_403). 대표자 행은 못 내보냄 (MEMBER_409, reason REPRESENTATIVE), 없거나 이미 나간 운영진이면 MEMBER_404, 그 단체 소속이 아닌 사람이 부르면 운영진이 있어도 MEMBER_404. 행은 남기고 leftAt을 찍으며 남은 소속이 없으면 그 회원의 lastRole을 APPLICANT로 돌림"

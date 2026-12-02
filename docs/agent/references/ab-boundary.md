@@ -37,6 +37,7 @@
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
 | `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
+| `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 임시 구현 `TemporaryMessageNotifier` (#105). 로그만 남김. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함). `notifyResult`와 같이 `NotificationService`를 부르는 구현으로 교체할 차례 |
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
@@ -120,13 +121,16 @@
     `RedisEmailVerificationCodeStore`(namespace로 키를 나누는 범용 구현)로 공통화돼 있음. `SchoolEmailVerificationCodeRepository`는
     `namespace="school"`로 위임만 함. 단체 메일 인증처럼 같은 "메일 발송 → 코드 확인" 패턴이 필요하면 이 인터페이스를
     다른 namespace로 재사용하면 됨(실제 메일 발송과 발송 상태 추적은 도메인마다 달라서 포함 안 함)
+  - 단체 메일 인증(#161)이 이 인터페이스를 `namespace="organization"`으로 재사용함
+    (`OrganizationEmailVerificationCodeRepository`). 메일은 A의 `MailTaskPublisher.publishSendMail`(Stream, 재시도 있음)로 보냄.
+    학교 인증처럼 발송 상태를 따로 추적하지는 않음
 - #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
   - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
     `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`
   - A 소유 코드에서 바꾼 것: `ApplicationService.submit`은 공고를 공유 잠금으로, `PostingService.advanceStatus`는 행 잠금으로 읽음.
     단계 전환이나 서류 결과 확정 도중에 제출이 끼어들지 않게 하려는 것. 제출끼리는 서로 안 막음
   - `isDocResultConfirmed`가 실제 값을 보게 되면서 DOC_RESULT_NOTICE로 넘어가는 A 테스트 3곳에 확정 시각을 채우는 줄을 넣음
-  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 배정은 아직 쓰는 곳이 없어서 안 봄
+  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 지정은 #136에서 저장과 알림만 만들었고 완료 기준은 아직 안 바꿈
   - 서류 결과 지정과 확정은 공고가 DOC_REVIEW일 때만 됨. 취합 조회와 평가 저장은 공고 상태를 안 봄 (모집 중에도 평가 저장 가능)
   - 평가 저장, 결과 지정, 확정, 단계 전환은 모두 같은 공고 행을 잠그고 시작함
 - #109(최종 결과 지정, 확정)에서 정한 것. A 확인 필요
@@ -140,3 +144,7 @@
   - 면접 평가는 그 지원자가 배정된 면접 칸의 면접관만 저장할 수 있음. 취합도 그 면접관의 저장된(SAVED) 평가만 셈
   - `posting.interviewQuestions`는 그 단체 운영진에게만 채워지고 나머지는 빈 목록
   - 면접 질문은 게시한 공고에서만 저장함. 임시저장 공고의 `replacePositions`가 포지션을 지우고 다시 만들면 FK `on delete set null`로 포지션 질문이 공통 질문이 되기 때문
+- #136(서류 평가자 지정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `PostingService.delete`에서 그 공고의 서류 평가자를 먼저 지움(`ReviewerRepository` 주입)
+  - `fk_reviewers_position_id`를 `on delete cascade`로 바꿈(`136_reviewer.sql`). DRAFT로 되돌린 공고의 `replacePositions`가 포지션을 지울 때 그 포지션 지정도 같이 지워짐
+  - 평가자 지정은 게시한 공고에서 서류 결과 확정 전까지만 됨. 새로 지정된 운영진에게 `EVALUATION_REQUEST` 알림을 보내고 링크는 비워 둠

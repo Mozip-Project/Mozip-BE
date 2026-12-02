@@ -21,4 +21,12 @@ public class TemporaryMessageNotifier implements MessageNotifier {
 			applications.size());
 	}
 
+	// 실제 구현 시: NotificationService.send(userId, NotificationType.POSTING_NOTICE, organizationId,
+	// message.getId(), 단체명 + " 새로운 공지가 도착했어요", linkUrl)을 지원자마다 호출. linkUrl은 화면이 없어 아직 null
+	@Override
+	public void notifyNotice(Message message, List<Application> applications) {
+		log.info("[message] messageId={} 공지 MOZIP 알림 {}건 생성(임시 구현, 알림 미생성)", message.getId(),
+			applications.size());
+	}
+
 }

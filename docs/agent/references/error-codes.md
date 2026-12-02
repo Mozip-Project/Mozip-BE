@@ -54,6 +54,7 @@
 | `ORG_402` | 402 | `SUBSCRIPTION_REQUIRED` | 이용권 없는 단체의 유료 기능 호출 (A 이용권에서 사용, `publishPosting`에서도 사용, #65) |
 | `ORG_404` | 404 | `ORGANIZATION_NOT_FOUND` | 단체 없음. 심사 전이거나 반려된 단체를 소속이 아닌 사람이 상세 조회할 때도 같음 |
 | `ORG_409` | 409 | `CONFLICT` | `reason`으로 구분 (`OrganizationConflictReason`, #70) |
+| `ORG_429` | 429 | `TOO_MANY_REQUESTS` | `requestOrganizationEmailVerification`을 60초 안에 다시 요청 (#161) |
 
 ## 디스코드 (`DiscordErrorCode`, #70)
 
@@ -103,7 +104,7 @@
 | `APPLICATION_403` | 403 | `FORBIDDEN` | `reason`으로 구분 (`ApplicationForbiddenReason`) |
 | `APPLICATION_404` | 404 | `NOT_FOUND` | 지원서 없음 |
 | `APPLICATION_409` | 409 | `CONFLICT` | `reason`으로 구분 (`ApplicationConflictReason`) |
-| `APPLICATION_400` | 400 | `INVALID_INPUT` | `submitApplication`에서 필수 문항 누락·글자 수·선택지·첨부 개수 위반. `fieldErrors`에 questionId별 메시지가 담김 |
+| `APPLICATION_400` | 400 | `INVALID_INPUT` | `submitApplication`에서 필수 문항 누락·글자 수·선택지·첨부 개수 위반이거나 면접 공고인데 `availableTimes`를 안 고름(필드 `availableTimes`) 또는 공고가 `profilePhotoRequired`인데 프로필 사진이 없음(필드 `profileImage`). `fieldErrors`에 questionId별 또는 위 필드명으로 메시지가 담김 (#159) |
 
 ## 학교 인증 (`SchoolErrorCode`, #76)
 
@@ -147,7 +148,7 @@
 | `EVALUATION_404` | 404 | `APPLICATION_NOT_FOUND` | 평가할 지원서 없음. 아직 제출 전(DRAFT)인 지원서도 같음. 면접 평가도 같은 코드를 씀(#108) |
 | `EVALUATION_409` | 409 | `RESULT_NOT_SELECTABLE` | `setDocResult`, `setFinalResult`에서 아직 결과를 지정할 수 없음. `reason`으로 구분 (`DocResultConflictReason` #91, `FinalResultConflictReason` #109) |
 | `EVALUATION_422` | 422 | `RESULT_NOT_CONFIRMABLE` | `confirmDocResult`, `confirmFinalResult`에서 확정 조건이 안 됨. `reason`으로 구분 (`DocResultConfirmReason` #91, `FinalResultConfirmReason` #109) |
-| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91). 최종 결과 확정 뒤 최종 결과를 바꾸거나 다시 확정하려 함(#109). 최종 결과 확정 뒤 면접 평가나 면접 질문을 저장하려 함(#108) |
+| `EVALUATION_423` | 423 | `RESULT_CONFIRMED` | 서류 결과가 확정된 공고의 평가를 저장하거나(#90) 결과를 바꾸거나 다시 확정하려 함(#91). 최종 결과 확정 뒤 최종 결과를 바꾸거나 다시 확정하려 함(#109). 최종 결과 확정 뒤 면접 평가나 면접 질문을 저장하려 함(#108). 서류 결과 확정 뒤 서류 평가자를 지정하려 함(#136) |
 
 ## reason enum
 
@@ -156,8 +157,8 @@
 
 | enum | 코드 | 값 |
 |---|---|---|
-| `OrganizationInputReason` | `COMMON_400` | `COUNCIL_LEVEL_REQUIRED`, `COUNCIL_LEVEL_NOT_ALLOWED`, `SCHOOL_REQUIRED`, `SCHOOL_NOT_ALLOWED`, `SCHOOL_NOT_FOUND` (#37), `FIELDS_REQUIRED`, `FIELDS_NOT_ALLOWED`, `LINK_URL_INVALID` (#38) |
-| `OrganizationConflictReason` | `ORG_409` | `ALREADY_REVIEWED`(심사 대기가 아닌 단체를 승인 또는 미승인하려 함, #70) |
+| `OrganizationInputReason` | `COMMON_400` | `COUNCIL_LEVEL_NOT_ALLOWED`, `SCHOOL_REQUIRED`, `SCHOOL_NOT_ALLOWED`, `SCHOOL_NOT_FOUND` (#37), `FIELDS_REQUIRED`, `FIELDS_NOT_ALLOWED`, `LINK_URL_INVALID` (#38), `EMAIL_INVALID`(단체 메일 형식이 아니거나 255자 초과), `EMAIL_NOT_VERIFIED`(단체 메일 인증 전이거나 인증한 지 10분이 지남) (#161). `COUNCIL_LEVEL_REQUIRED`는 학생회 세부 구분이 선택이 되면서 없앰 (#161) |
+| `OrganizationConflictReason` | `ORG_409` | `ALREADY_REVIEWED`(심사 대기가 아닌 단체를 승인 또는 미승인하려 함, #70), `NAME_DUPLICATED`(미승인되지 않은 단체가 같은 이름을 씀), `EMAIL_ALREADY_USED`(미승인되지 않은 단체가 같은 메일을 씀), `EMAIL_ALREADY_CONFIRMED`(이미 인증을 마친 메일로 다시 확인), `NOT_APPROVED`(승인 전 단체의 개설 완료 안내 확인), `NOT_REJECTED`(미승인 상태가 아닌 단체를 재등록) (#161) |
 | `MemberReason` | `MEMBER_409` | `REPRESENTATIVE` (#58), `ALREADY_MEMBER`, `ALREADY_INVITED`, `ALREADY_HANDLED` (#60), `TRANSFER_IN_PROGRESS` (#61) |
 | `MemberInputReason` | `COMMON_400` | `CONTACT_INVALID`, `NO_TEAM_ORGANIZATION`, `TEAM_NOT_FOUND`, `TEAM_NAME_INVALID`, `TEAM_DUPLICATED` (#60), `TRANSFER_TO_SELF` (#61) |
 | `PostingConflictReason` | `POSTING_409` | `NOT_DRAFT`(DRAFT 아닌 공고 수정 또는 삭제), `ALREADY_PUBLISHED`(이미 게시된 공고 재게시), `INVALID_STATUS_TRANSITION`(정해진 다음 단계가 아님, #66), `DOC_RESULT_NOT_CONFIRMED`(서류 결과 미확정, #66), `FINAL_RESULT_NOT_CONFIRMED`(최종 결과 미확정, #66), `NOT_RECRUITING`(모집 기간이 아님, #69), `NOT_PUBLISHED`(updatePosting을 DRAFT 공고에 호출, #156), `POSTING_ENDED`(updatePosting을 ENDED 공고에 호출, #156), `HAS_INTERVIEW_CHANGED`(updatePosting에서 hasInterview 변경, #156), `HAS_SUBMITTED_APPLICATIONS`(updatePosting에서 제출된 지원서가 있는데 포지션 삭제·문항 삭제/유형 변경·면접 시간대 삭제/축소, #156) |
@@ -168,11 +169,12 @@
 | `InterviewConflictReason` | `INTERVIEW_409` | `TIMETABLE_CONFIRMED`(타임테이블 확정 뒤 면접 가능 시간을 바꾸거나 타임테이블을 다시 생성하려 함, #106, #107), `ALREADY_CONFIRMED`(이미 확정했고 수정 모드도 아닌데 다시 확정하려 함), `NO_ASSIGNED_APPLICANT`(배정된 지원자가 없어 확정 불가), `UNASSIGNED_APPLICANT_REMAINS`(미배정 지원자가 남아 확정 불가), `EDIT_MODE_REQUIRED`(확정 뒤 수정 모드가 아닌데 배정, 면접관, 면접실 열을 바꾸려 함), `NOT_CONFIRMED`(확정 전인데 수정 모드에 들어가려 함), `NOT_EDITING`(수정 모드가 아닌데 수정을 취소하려 함), `INTERVIEWER_TIME_OVERLAP`(면접관이 시간이 겹치는 다른 칸에 있음) (#107) |
 | `SchoolInputReason` | `SCHOOL_400` | `CODE_MISMATCH`(인증번호가 다름), `CODE_EXPIRED`(5분이 지났거나 틀린 횟수가 많아 서버가 먼저 지움, `verifySchoolEmail`은 던지지 않고 `false`만 반환), `EMAIL_NOT_VERIFIED`(`/auth/signup`에서 이 메일을 `verifySchoolEmail`로 확인한 적 없거나 확인 후 10분이 지남) (#76) |
 | `SchoolConflictReason` | `SCHOOL_409` | `ALREADY_VERIFIED`(이미 학교 인증된 회원이 다시 인증 시도), `EMAIL_ALREADY_VERIFIED`(그 학교 메일이 이미 다른/같은 회원의 APPROVED 인증에 쓰임, 로그인 없이도 걸림), `EMAIL_ALREADY_CONFIRMED`(이미 `verifySchoolEmail`로 확인을 마친 메일로 다시 확인 시도, 가입 전 임시 상태) (#76) |
-| `MessageConflictReason` | `MESSAGE_409` | `RESULT_NOT_CONFIRMED`(그 type의 결과 확정 전, FINAL_RESULT는 #109), `ALREADY_SENT`(이미 SENDING 또는 SENT인 메시지를 수정하거나 다시 발송하려 함), `CONCURRENT_SAVE`(같은 대상의 첫 저장이 동시에 들어옴, 다시 요청하면 됨) (#95) |
-| `MessageSendReason` | `MESSAGE_422` | `MESSAGE_NOT_SAVED`(저장한 초안 없음), `EMPTY_MESSAGE`(제목 또는 본문이 빈 값), `NO_RECIPIENTS`(받는 사람 0명), `NO_SENDABLE_RECIPIENTS`(받는 사람 전원이 이메일 경고) (#95) |
+| `MessageConflictReason` | `MESSAGE_409` | `RESULT_NOT_CONFIRMED`(그 type의 결과 확정 전, FINAL_RESULT는 #109), `ALREADY_SENT`(이미 SENDING 또는 SENT인 메시지를 수정하거나 다시 발송하려 함), `CONCURRENT_SAVE`(같은 대상의 첫 저장이 동시에 들어옴, 다시 요청하면 됨) (#95), `POSTING_NOT_PUBLISHED`(`sendNotice`를 게시 전(DRAFT) 공고에 호출, #105) |
+| `MessageSendReason` | `MESSAGE_422` | `MESSAGE_NOT_SAVED`(저장한 초안 없음), `EMPTY_MESSAGE`(제목 또는 본문이 빈 값), `NO_RECIPIENTS`(받는 사람 0명), `NO_SENDABLE_RECIPIENTS`(받는 사람 전원이 이메일 경고) (#95), 면접 공고의 서류 합격 안내에서 `TIMETABLE_NOT_CONFIRMED`(타임테이블 확정 전), `TIMETABLE_EDITING`(확정 후 수정 중), `INTERVIEW_LOCATION_MISSING`(장소가 빈 면접이 있음) (#165) |
 | `MessageInputReason` | `COMMON_400` | `UNSUPPORTED_TYPE`(type이 DOC_RESULT, FINAL_RESULT가 아님), `INVALID_TARGET`(target이 PASS/FAIL이 아님), `SUBJECT_REQUIRED`, `SUBJECT_TOO_LONG`(제목 1~100자), `BODY_REQUIRED`, `BODY_TOO_LONG`(본문 1~1,000자), `TARGETS_REQUIRED`(발송 대상이 비어 있음), `DUPLICATE_TARGET`(같은 대상이 두 번) (#95) |
 | `DocEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장인데 의견이 없음), `SCORE_REQUIRED`(저장인데 적용 문항 점수가 빠짐), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 문항) (#90) |
 | `InterviewQuestionInputReason` | `COMMON_400` | `CONTENT_REQUIRED`(질문 내용이 빔), `CONTENT_TOO_LONG`(300자 초과), `POSITION_NOT_IN_POSTING`(이 공고의 포지션이 아님), `QUESTION_NOT_IN_POSTING`(수정하려는 질문 id가 이 공고의 질문이 아니거나 한 요청에 두 번 나옴), `POSTING_NOT_PUBLISHED`(임시저장 공고) (#108) |
+| `ReviewerInputReason` | `COMMON_400` | `POSTING_NOT_PUBLISHED`(임시저장 공고), `POSITION_NOT_IN_POSTING`(이 공고의 포지션이 아님), `POSITION_DUPLICATED`(같은 포지션이나 전체 포지션이 한 요청에 두 번), `MEMBER_NOT_IN_ORGANIZATION`(이 단체에 소속 중인 운영진이 아님) (#136) |
 | `InterviewEvaluationInputReason` | `COMMON_400` | `OPINION_REQUIRED`(저장 버튼인데 의견이 없음), `SCORE_REQUIRED`(저장 버튼인데 점수를 안 매긴 등록 질문이 있음), `INVALID_SCORE`(점수가 1~5가 아님), `MEMO_TOO_LONG`(종합 메모나 질문별 메모 300자 초과), `QUESTION_NOT_IN_POSTING`(이 지원서에 적용되지 않는 등록 질문), `QUESTION_REQUIRED`(질문 id와 즉석 질문 중 하나만 채워야 함), `QUESTION_TOO_LONG`(즉석 질문 300자 초과) (#108) |
 | `DocResultConflictReason` | `EVALUATION_409` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NOT_ALL_SAVED`(운영진 전원이 평가를 저장하기 전) (#91) |
 | `DocResultConfirmReason` | `EVALUATION_422` | `NOT_DOC_REVIEW`(공고가 서류 평가 단계가 아님), `NO_APPLICANTS`(제출된 지원서 없음), `NOT_ALL_EVALUATED`(평가가 덜 끝난 지원자가 있음), `RESULT_NOT_SELECTED`(결과를 안 고른 지원자가 있음), `HOLD_REMAINING`(보류가 남음). 여러 개에 걸리면 이 순서로 먼저 걸리는 것 하나 (#91) |

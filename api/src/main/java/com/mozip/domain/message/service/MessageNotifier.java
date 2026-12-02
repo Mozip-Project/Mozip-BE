@@ -11,4 +11,7 @@ public interface MessageNotifier {
 	// 발송 시작 트랜잭션 안에서 불림. 실패하면 발송 시작 전체가 롤백됨
 	void notifyResult(Message message, List<Application> applications);
 
+	// sendNotice에서 호출. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함) (#105)
+	void notifyNotice(Message message, List<Application> applications);
+
 }

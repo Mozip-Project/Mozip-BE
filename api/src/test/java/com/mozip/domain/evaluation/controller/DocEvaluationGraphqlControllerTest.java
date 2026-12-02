@@ -432,7 +432,7 @@ class DocEvaluationGraphqlControllerTest {
 		User applicant = saveUser(name);
 		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(position.getId(), List.of(), null));
+			new ApplicationInput(position.getId(), List.of(), null, null, null, null));
 		return applicationService.submit(applicant.getId(), application.getId());
 	}
 
@@ -454,7 +454,7 @@ class DocEvaluationGraphqlControllerTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -462,7 +462,7 @@ class DocEvaluationGraphqlControllerTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -470,7 +470,7 @@ class DocEvaluationGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null);
 	}
 
 }

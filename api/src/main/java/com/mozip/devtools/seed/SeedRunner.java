@@ -22,6 +22,7 @@ import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.organization.service.OrganizationService;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
@@ -56,6 +57,7 @@ public class SeedRunner implements ApplicationRunner {
 	private final MockUserRegistry mockUserRegistry;
 	private final MemberRepository memberRepository;
 	private final OrganizationService organizationService;
+	private final OrganizationEmailVerificationCodeRepository organizationEmailCodeRepository;
 	private final PostingRepository postingRepository;
 	private final PositionRepository positionRepository;
 	private final QuestionRepository questionRepository;
@@ -75,10 +77,16 @@ public class SeedRunner implements ApplicationRunner {
 			.map(Member::getOrganization)
 			.filter(candidate -> SeedFixtures.ORGANIZATION_NAME.equals(candidate.getName()))
 			.findFirst()
-			.orElseGet(() -> organizationService.createOrganization(operatorId, SeedFixtures.createOrganizationInput()));
+			.orElseGet(() -> createSeedOrganization(operatorId));
 		log.warn("개발용 단체 준비: organizationId={}, representativeUserId={}", organization.getId(), operatorId);
 
 		seedPostingWithApplications(operatorId, organization);
+	}
+
+	// 단체 생성은 인증을 마친 메일만 받으므로 개발용 메일에 인증 완료 표시를 남기고 만듦
+	private Organization createSeedOrganization(Long operatorId) {
+		organizationEmailCodeRepository.markConfirmed(SeedFixtures.ORGANIZATION_EMAIL);
+		return organizationService.createOrganization(operatorId, SeedFixtures.createOrganizationInput());
 	}
 
 	// 같은 제목의 공고가 단체에 이미 있으면 아무것도 만들지 않음. 재기동해도 공고와 지원서가 쌓이지 않음
@@ -107,7 +115,8 @@ public class SeedRunner implements ApplicationRunner {
 			User applicant = findOrCreateApplicant(i, school);
 			Position position = positions.get(i % positions.size());
 			Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-				new ApplicationInput(position.getId(), answers(questions, position, applicant), null));
+				new ApplicationInput(position.getId(), answers(questions, position, applicant), null, null, null,
+					null));
 			applicationService.submit(applicant.getId(), application.getId());
 		}
 		log.warn("개발용 공고 준비: postingId={}, applications={}", posting.getId(), SeedFixtures.APPLICANT_NAMES.size());
@@ -117,7 +126,8 @@ public class SeedRunner implements ApplicationRunner {
 		return schoolRepository.findAll().stream()
 			.filter(school -> SeedFixtures.SCHOOL_NAME.equals(school.getName()))
 			.findFirst()
-			.orElseGet(() -> schoolRepository.save(School.create(SeedFixtures.SCHOOL_NAME, null)));
+			.orElseGet(() -> schoolRepository.save(
+				School.create(SeedFixtures.SCHOOL_NAME, SeedFixtures.SCHOOL_EMAIL_DOMAIN)));
 	}
 
 	// 지원서 제출은 학교 인증을 마친 회원만 할 수 있어 개발용 학교로 인증해 둠

@@ -1,12 +1,14 @@
 package com.mozip.domain.auth.service;
 
 import java.security.SecureRandom;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.mozip.devtools.testverification.TestVerificationTargets;
 import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.exception.UserErrorCode;
 import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
@@ -25,8 +27,10 @@ public class PhoneVerificationService {
 	private final PhoneVerificationCodeRepository codeRepository;
 	private final UserRepository userRepository;
 	private final SmsTaskPublisher smsTaskPublisher;
+	private final TestVerificationTargets testVerificationTargets;
 
 	// 로그인 없이도 호출 가능(@public). 이미 가입된 번호면 USER_001, 60초 안에 다시 요청하면 USER_429
+	// 테스트 번호(devtools.test-verification)면 고정 코드를 저장하고 SMS 발송 작업은 넘기지 않음
 	@Transactional
 	public boolean requestPhoneVerification(String phone) {
 		if (userRepository.existsByPhone(phone)) {
@@ -36,9 +40,13 @@ public class PhoneVerificationService {
 			throw new BusinessException(UserErrorCode.TOO_MANY_REQUESTS).addContext("phone", phone);
 		}
 
-		String code = generateCode();
+		Optional<String> fixedCode = testVerificationTargets.fixedCodeForPhone(phone);
+		String code = fixedCode.orElseGet(PhoneVerificationService::generateCode);
 		codeRepository.markRequested(phone);
 		codeRepository.saveCode(phone, code);
+		if (fixedCode.isPresent()) {
+			return true;
+		}
 		try {
 			smsTaskPublisher.publishPhoneVerificationSms(phone, smsText(code));
 		} catch (RuntimeException e) {

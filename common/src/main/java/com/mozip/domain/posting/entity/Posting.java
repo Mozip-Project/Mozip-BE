@@ -79,6 +79,10 @@ public class Posting extends BaseEntity {
 	@Column(nullable = false)
 	private boolean allowOnLeave;
 
+	// 지원자 프로필 사진 필수 여부. true면 제출 시 지원서에 프로필 사진이 없으면 막음(ApplicationService)
+	@Column(nullable = false)
+	private boolean profilePhotoRequired;
+
 	// 지원 자격 직접 입력 (예: 1~3학년, 졸업 예정자 가능)
 	@Column(length = 200)
 	private String eligibilityNote;
@@ -144,6 +148,7 @@ public class Posting extends BaseEntity {
 		this.noPosition = false;
 		this.allowEnrolled = true;
 		this.allowOnLeave = false;
+		this.profilePhotoRequired = false;
 		this.viewCount = 0;
 	}
 
@@ -168,6 +173,12 @@ public class Posting extends BaseEntity {
 		this.recruitStartAt = recruitStartAt;
 		this.recruitEndAt = recruitEndAt;
 		advanceDraftStep(1);
+	}
+
+	// 1단계: 지원자 프로필 사진 필수 여부. updateBasicStep과 별도 메서드로 둬서 이 필드만 바꾸는 호출(테스트 등)이
+	// 나머지 1단계 필드를 다시 채워 넣지 않아도 되게 함
+	public void changeProfilePhotoRequired(boolean profilePhotoRequired) {
+		this.profilePhotoRequired = profilePhotoRequired;
 	}
 
 	// 2단계: 포지션 (Position 목록 자체는 리포지토리에서 통째로 교체)

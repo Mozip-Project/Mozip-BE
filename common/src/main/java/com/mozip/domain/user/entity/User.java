@@ -76,7 +76,9 @@ public class User extends BaseEntity {
 	@Column(length = 100)
 	private String department;
 
-	private Integer grade;
+	@Enumerated(EnumType.STRING)
+	@Column(length = 30)
+	private Grade grade;
 
 	@Column(length = 100)
 	private String contactEmail;
@@ -166,7 +168,7 @@ public class User extends BaseEntity {
 	}
 
 	// 넘긴 값으로 그대로 덮어씀. null이면 그 필드는 바꾸지 않는 처리는 UserService가 현재 값과 합쳐 호출하기 전에 끝냄
-	public void updateProfile(String name, String profileImageUrl, String department, Integer grade,
+	public void updateProfile(String name, String profileImageUrl, String department, Grade grade,
 		String contactEmail) {
 		this.name = name;
 		this.profileImageUrl = profileImageUrl;
