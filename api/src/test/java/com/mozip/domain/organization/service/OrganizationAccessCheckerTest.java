@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -92,6 +93,18 @@ class OrganizationAccessCheckerTest {
 		assertThat(accessChecker.isRepresentativeOf(representative.getId(), organization.getId())).isTrue();
 		assertThat(accessChecker.isRepresentativeOf(operator.getId(), organization.getId())).isFalse();
 		assertThat(accessChecker.isRepresentativeOf(outsider.getId(), organization.getId())).isFalse();
+	}
+
+	@Test
+	@DisplayName("operatorOrganizationIds는 소속된 단체 id만 돌려주고, userId가 null이거나 단체 목록이 비면 빈 Set이다")
+	void operatorOrganizationIdsReturnsOnlyManageableOrganizations() {
+		Organization other = OrganizationTestFixtures.create(organizationService, emailCodeRepository,
+			outsider.getId(), OrganizationTestFixtures.unionClub());
+
+		assertThat(accessChecker.operatorOrganizationIds(operator.getId(), List.of(organization, other)))
+			.containsExactly(organization.getId());
+		assertThat(accessChecker.operatorOrganizationIds(null, List.of(organization))).isEmpty();
+		assertThat(accessChecker.operatorOrganizationIds(operator.getId(), List.of())).isEmpty();
 	}
 
 	@Test

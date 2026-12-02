@@ -100,6 +100,8 @@ type Posting {
     viewCount: Int!
     "최신순 정렬 기준 (게시, UP 시 갱신)"
     bumpedAt: DateTime
+    "지원한 사람 수 (제출된 지원서 기준, 여러 포지션에 지원해도 1명). 그 공고 단체 운영진에게만 보이고 그 외에는 null"
+    applicationCount: Int
     images: [PostingImage!]!
     positions: [Position!]!
     questions: [Question!]!
