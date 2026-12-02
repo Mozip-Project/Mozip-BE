@@ -17,7 +17,10 @@ public record OrganizationReviewRequestedEvent(
 	String representativeName,
 	String email,
 	String proofLink,
+	// 레거시 (fileKey 없는 예전 데이터만 값이 있음)
 	String proofFileUrl,
+	// S3 fileKey. 있으면 디스코드 메시지에 URL을 그대로 싣지 않고 버튼으로 매번 새 presigned URL을 보여줌
+	String proofFileKey,
 	String previousRejectReason
 ) {
 

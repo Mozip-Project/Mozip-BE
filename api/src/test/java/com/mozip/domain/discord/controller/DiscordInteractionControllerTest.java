@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -29,12 +30,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.mozip.TestcontainersConfiguration;
 import com.mozip.domain.discord.DiscordTestKeys;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.discord.service.DiscordClient;
 import com.mozip.domain.discord.service.LoggingDiscordClient;
 import com.mozip.domain.organization.entity.Organization;
@@ -73,6 +76,9 @@ class DiscordInteractionControllerTest {
 
 	@MockitoSpyBean
 	private OrganizationReviewNotifier reviewNotifier;
+
+	@MockitoBean
+	private FileService fileService;
 
 	private Long organizationId;
 
@@ -228,6 +234,31 @@ class DiscordInteractionControllerTest {
 	}
 
 	@Test
+	@DisplayName("증빙 파일 보기 버튼을 누르면 새 presigned URL을 담은 ephemeral 메시지로 응답한다")
+	void viewProof() throws Exception {
+		String fileKey = "org-proof/2026/02/a.pdf";
+		Long proofOrganizationId = organizationRepository.save(Organization.create("증빙 파일 보기 테스트 동아리",
+			OrganizationType.CLUB, null, OrganizationScope.UNION, null, false, null, fileKey)).getId();
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/a.pdf");
+
+		send(viewProofButton(proofOrganizationId, REVIEWER, ALLOWED_ROLE))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.type").value(CHANNEL_MESSAGE))
+			.andExpect(jsonPath("$.data.flags").value(EPHEMERAL))
+			.andExpect(jsonPath("$.data.content").value("증빙 파일: https://presigned.example/a.pdf"));
+	}
+
+	@Test
+	@DisplayName("증빙 파일이 없는 단체는 버튼을 눌러도 없다는 메시지로 응답한다")
+	void viewProofWithoutFile() throws Exception {
+		send(viewProofButton(organizationId, REVIEWER, ALLOWED_ROLE))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.type").value(CHANNEL_MESSAGE))
+			.andExpect(jsonPath("$.data.flags").value(EPHEMERAL))
+			.andExpect(jsonPath("$.data.content").value("증빙 파일이 없습니다."));
+	}
+
+	@Test
 	@DisplayName("없는 단체의 버튼이나 우리 형식이 아닌 custom_id는 ephemeral 메시지로 알린다")
 	void unknownTarget() throws Exception {
 		send(interaction(3, "{\"custom_id\":\"org-review:approve:-1\",\"component_type\":2}", REVIEWER, ALLOWED_ROLE))
@@ -294,6 +325,12 @@ class DiscordInteractionControllerTest {
 	private String button(String action, String userId, String roleId) {
 		return interaction(3,
 			"{\"custom_id\":\"org-review:" + action + ":" + organizationId + "\",\"component_type\":2}", userId, roleId);
+	}
+
+	private String viewProofButton(Long targetOrganizationId, String userId, String roleId) {
+		return interaction(3,
+			"{\"custom_id\":\"org-review:view-proof:" + targetOrganizationId + "\",\"component_type\":2}", userId,
+			roleId);
 	}
 
 	private String modalSubmit(String reason, String userId, String roleId) {

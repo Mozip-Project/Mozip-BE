@@ -87,7 +87,7 @@ type Organization {
     noTeam: Boolean!
     "심사 증빙. 소속 운영진에게만 보이고 그 외에는 null"
     proofLink: String
-    "심사 증빙. 소속 운영진에게만 보이고 그 외에는 null"
+    "심사 증빙 파일. 조회마다 새로 발급되는 GET presigned URL. 소속 운영진에게만 보이고 그 외에는 null"
     proofFileUrl: String
     reviewStatus: ReviewStatus!
     "미승인 사유. REJECTED일 때만 값이 있고 소속 운영진에게만 보인다. 그 외에는 null"
@@ -204,7 +204,8 @@ input CreateOrganizationInput {
     schoolId: ID
     noTeam: Boolean! = false
     proofLink: String
-    proofFileUrl: String
+    "파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=ORG_PROOF)으로 받은 fileKey"
+    proofFileKey: String
     "verifyOrganizationEmail로 10분 안에 인증한 메일. 인증 전이거나 10분이 지났으면 COMMON_400 (reason EMAIL_NOT_VERIFIED), 미승인되지 않은 단체가 쓰는 메일이면 ORG_409 (reason EMAIL_ALREADY_USED)"
     email: String!
 }
@@ -217,7 +218,8 @@ input ResubmitOrganizationInput {
     scope: OrganizationScope!
     schoolId: ID
     proofLink: String
-    proofFileUrl: String
+    "파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=ORG_PROOF)으로 받은 fileKey"
+    proofFileKey: String
     "지금 저장된 단체 메일과 같으면 다시 인증하지 않음. 바꾸면 새 메일을 verifyOrganizationEmail로 인증해야 함"
     email: String!
 }

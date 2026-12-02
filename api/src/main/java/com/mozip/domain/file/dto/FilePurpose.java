@@ -31,7 +31,12 @@ public enum FilePurpose {
 	PROFILE_IMAGE("profile-image", Map.of(
 		"image/png", new FileFormat(".png", 5 * 1024 * 1024),
 		"image/jpeg", new FileFormat(".jpg", 5 * 1024 * 1024),
-		"image/webp", new FileFormat(".webp", 5 * 1024 * 1024)));
+		"image/webp", new FileFormat(".webp", 5 * 1024 * 1024))),
+	// 단체 등록/재등록 증빙. 기획 확인 전 설계 초안 값(10MB)
+	ORG_PROOF("org-proof", Map.of(
+		"application/pdf", new FileFormat(".pdf", 10 * 1024 * 1024),
+		"image/png", new FileFormat(".png", 10 * 1024 * 1024),
+		"image/jpeg", new FileFormat(".jpg", 10 * 1024 * 1024)));
 
 	private final String keyPrefix;
 	private final Map<String, FileFormat> formatsByContentType;

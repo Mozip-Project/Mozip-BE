@@ -10,6 +10,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -26,6 +27,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
 import com.mozip.domain.organization.dto.ResubmitOrganizationInput;
@@ -70,6 +72,9 @@ class OrganizationReviewRequestListenerTest {
 	@MockitoBean
 	private DiscordClient discordClient;
 
+	@MockitoBean
+	private FileService fileService;
+
 	private User user;
 	private School school;
 	private String name;
@@ -112,6 +117,34 @@ class OrganizationReviewRequestListenerTest {
 				tuple("미승인", "org-review:reject:" + organization.getId()));
 		assertThat(payload.getValue().get("allowed_mentions")).isEqualTo(Map.of("parse", List.of()));
 		assertThat(payload.getValue().get("content")).isEqualTo("**단체 등록 심사 요청**");
+	}
+
+	@Test
+	@DisplayName("증빙 파일 fileKey가 있으면 메시지에 \"증빙 파일 보기\" 버튼이 추가되고 증빙 파일 필드에는 URL을 싣지 않는다")
+	@SuppressWarnings("unchecked")
+	void sendsReviewRequestWithViewProofButton() {
+		String fileKey = "org-proof/2026/02/proof.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		CreateOrganizationInput input = new CreateOrganizationInput(name, OrganizationType.CLUB, null,
+			OrganizationScope.CAMPUS, school.getId(), false, "https://example.com/proof", fileKey,
+			OrganizationTestFixtures.randomEmail());
+
+		Organization organization = create(input);
+
+		ArgumentCaptor<Map<String, Object>> payload = ArgumentCaptor.forClass(Map.class);
+		verify(discordClient).createMessage(eq("review-channel"), payload.capture());
+		Map<String, Object> embed = ((List<Map<String, Object>>)payload.getValue().get("embeds")).getFirst();
+		List<Map<String, Object>> fields = (List<Map<String, Object>>)embed.get("fields");
+		assertThat(fields).extracting(field -> field.get("name"), field -> field.get("value"))
+			.contains(tuple("증빙 파일", "아래 \"증빙 파일 보기\" 버튼으로 확인"));
+
+		Map<String, Object> row = ((List<Map<String, Object>>)payload.getValue().get("components")).getFirst();
+		List<Map<String, Object>> buttons = (List<Map<String, Object>>)row.get("components");
+		assertThat(buttons).extracting(button -> button.get("label"), button -> button.get("custom_id"))
+			.containsExactly(
+				tuple("승인", "org-review:approve:" + organization.getId()),
+				tuple("미승인", "org-review:reject:" + organization.getId()),
+				tuple("증빙 파일 보기", "org-review:view-proof:" + organization.getId()));
 	}
 
 	@Test

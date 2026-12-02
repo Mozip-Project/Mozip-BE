@@ -69,6 +69,7 @@ public class DiscordInteractionService {
 			return switch (action.action()) {
 				case DiscordReviewMessages.ACTION_APPROVE -> approve(action.organizationId(), reviewerId);
 				case DiscordReviewMessages.ACTION_REJECT -> openRejectModal(action.organizationId());
+				case DiscordReviewMessages.ACTION_VIEW_PROOF -> viewProof(action.organizationId());
 				default -> DiscordInteractionResponse.ephemeral("알 수 없는 버튼입니다.");
 			};
 		} catch (BusinessException e) {
@@ -107,6 +108,13 @@ public class DiscordInteractionService {
 		log.info("단체 승인 처리: organizationId={}, discordUserId={}", organizationId, reviewerId);
 		return DiscordInteractionResponse.updateMessage(
 			DiscordReviewMessages.reviewResult(ReviewStatus.APPROVED, reviewerId, Instant.now(), null));
+	}
+
+	// 누를 때마다 새 presigned URL을 발급해 ephemeral로 보여줌 (고정 링크를 메시지에 남기지 않음)
+	private DiscordInteractionResponse viewProof(Long organizationId) {
+		String url = reviewService.getProofFileUrl(organizationId);
+		return DiscordInteractionResponse.ephemeral(
+			url == null ? "증빙 파일이 없습니다." : "증빙 파일: " + url);
 	}
 
 	// 이미 처리된 단체면 사유를 받기 전에 알림 (제출 시점에 OrganizationReviewService가 잠금 후 다시 확인)

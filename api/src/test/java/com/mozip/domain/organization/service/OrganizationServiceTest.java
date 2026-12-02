@@ -3,6 +3,7 @@ package com.mozip.domain.organization.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,11 +17,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
 import com.mozip.domain.organization.dto.ResubmitOrganizationInput;
@@ -51,6 +54,8 @@ import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
+
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -88,6 +93,9 @@ class OrganizationServiceTest {
 	@Autowired
 	private ApplicationEvents events;
 
+	@MockitoBean
+	private FileService fileService;
+
 	private User user;
 	private User other;
 	private School school;
@@ -121,6 +129,57 @@ class OrganizationServiceTest {
 		assertThat(memberships).hasSize(1);
 		assertThat(memberships.getFirst().getRole()).isEqualTo(MemberRole.REPRESENTATIVE);
 		assertThat(memberships.getFirst().getOrganization().getId()).isEqualTo(organization.getId());
+	}
+
+	@Test
+	@DisplayName("증빙 파일 fileKey로 등록하면 저장된다")
+	void createsOrganizationWithProofFileKey() {
+		String fileKey = "org-proof/2026/02/proof.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(102400L);
+
+		Organization organization = create(user, new CreateOrganizationInput(OrganizationTestFixtures.randomName(),
+			OrganizationType.CLUB, null, OrganizationScope.UNION, null, false, null, fileKey,
+			OrganizationTestFixtures.randomEmail()));
+
+		assertThat(organization.getProofFileKey()).isEqualTo(fileKey);
+	}
+
+	@Test
+	@DisplayName("다른 purpose로 발급받은 fileKey로 등록하면 COMMON_400을 던진다")
+	void rejectsProofFileKeyWithWrongPrefix() {
+		assertInvalidProofFileKey("application-attachment/2026/02/a.pdf");
+	}
+
+	@Test
+	@DisplayName("업로드가 끝나지 않아 S3에 없는 fileKey로 등록하면 COMMON_400을 던진다")
+	void rejectsProofFileKeyNotUploaded() {
+		String fileKey = "org-proof/2026/02/missing.pdf";
+		when(fileService.headObjectSize(fileKey)).thenThrow(NoSuchKeyException.builder().build());
+
+		assertInvalidProofFileKey(fileKey);
+	}
+
+	@Test
+	@DisplayName("재등록할 때도 fileKey를 검증하고 저장한다")
+	void resubmitValidatesAndSavesProofFileKey() {
+		Organization organization = create(user, OrganizationTestFixtures.unionClub());
+		organization.reject("사유");
+		String fileKey = "org-proof/2026/02/resubmit.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(1024L);
+
+		Organization result = organizationService.resubmitOrganization(user.getId(), organization.getId(),
+			new ResubmitOrganizationInput(organization.getName(), OrganizationType.CLUB, null,
+				OrganizationScope.UNION, null, null, fileKey, organization.getEmail()));
+
+		assertThat(result.getProofFileKey()).isEqualTo(fileKey);
+	}
+
+	private void assertInvalidProofFileKey(String fileKey) {
+		assertThatThrownBy(() -> create(user, new CreateOrganizationInput(OrganizationTestFixtures.randomName(),
+			OrganizationType.CLUB, null, OrganizationScope.UNION, null, false, null, fileKey,
+			OrganizationTestFixtures.randomEmail())))
+			.isInstanceOfSatisfying(BusinessException.class,
+				e -> assertThat(e.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_INPUT));
 	}
 
 	@Test

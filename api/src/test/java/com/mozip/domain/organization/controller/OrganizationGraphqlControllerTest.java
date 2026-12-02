@@ -1,6 +1,7 @@
 package com.mozip.domain.organization.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -21,8 +22,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.graphql.execution.ErrorType;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
@@ -89,6 +92,9 @@ class OrganizationGraphqlControllerTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@MockitoBean
+	private FileService fileService;
 
 	@Autowired
 	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
@@ -641,6 +647,40 @@ class OrganizationGraphqlControllerTest {
 		asUser(saveUser()).document(CREATE)
 			.variable("input", registration("name", "동아리", "type", "CLUB", "scope", "UNION",
 				"proofLink", "javascript:alert(1)"))
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400"));
+	}
+
+	@Test
+	@DisplayName("증빙 파일 fileKey로 등록하면 운영진에게는 presigned GET URL로, 그 외에는 null로 보인다")
+	void createOrganizationWithProofFileKeyPresignsForOperatorOnly() {
+		String fileKey = "org-proof/2026/02/proof.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/proof.pdf");
+		User user = saveUser();
+
+		String organizationId = asUser(user).document(CREATE)
+			.variable("input", registration("name", "증빙 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.proofFileUrl").entity(String.class)
+			.isEqualTo("https://presigned.example/proof.pdf")
+			.path("createOrganization.id").entity(String.class).get();
+		approve(organizationId);
+
+		graphQlTester.document("query($id: ID!) { organization(id: $id) { proofFileUrl } }")
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileUrl").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("다른 purpose로 발급받은 fileKey로 등록하면 COMMON_400이다")
+	void createOrganizationRejectsProofFileKeyWithWrongPrefix() {
+		asUser(saveUser()).document(CREATE)
+			.variable("input", registration("name", "동아리", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", "application-attachment/2026/02/a.pdf"))
 			.execute()
 			.errors()
 			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400"));
