@@ -103,7 +103,7 @@ kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-passwor
 |---|---|---|
 | API ERROR 증가 | namespace별 5분 ERROR 5건 이상, 2분 지속 | 예외 로그를 확인한다. JSON과 기존 패턴 로그 모두 집계한다. |
 | 재시작 BackOff | 5분 내 `BackOff` + `restarting failed container` 이벤트, 2분 지속 | 실제 재시작 횟수 메트릭이 아닌 이벤트 기반 감지다. ImagePullBackOff는 제외한다. |
-| API 로그 없음 | prod/dev 각각 15분 무로그, 추가 5분 지속 | 트래픽 부재, 수집 중단, 앱 장애를 구분해서 확인한다. 헬스 체크 로그는 제외되어 정상 상태에서도 발생할 수 있다. |
+| API 로그 없음 | prod 15분, dev 24시간 무로그, 추가 5분 지속 | 트래픽 부재, 수집 중단, 앱 장애를 구분해서 확인한다. 헬스 체크 로그는 제외되어 정상 상태에서도 발생할 수 있다. |
 
 쿼리 오류는 Error 상태로 남긴다. ERROR/BackOff가 없으면 정상이다. 로그 없음은 `absent_over_time`으로 스트림 자체가 사라진 경우도 감지하며 prod/dev를 따로 평가한다. 이벤트 수집기 재시작 시 API의 기존 이벤트가 다시 전달될 수 있다.
 
