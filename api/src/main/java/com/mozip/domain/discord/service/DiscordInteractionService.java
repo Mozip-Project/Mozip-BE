@@ -3,6 +3,7 @@ package com.mozip.domain.discord.service;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -61,6 +62,9 @@ public class DiscordInteractionService {
 			return DiscordInteractionResponse.ephemeral("알 수 없는 버튼입니다.");
 		}
 		ReviewAction action = parsed.get();
+		if (!isThisEnvironment(action)) {
+			return otherEnvironment(action);
+		}
 		String reviewerId = userId(interaction);
 		if (!isReviewer(interaction, reviewerId)) {
 			return forbidden(action, reviewerId);
@@ -83,6 +87,9 @@ public class DiscordInteractionService {
 			return DiscordInteractionResponse.ephemeral("알 수 없는 요청입니다.");
 		}
 		ReviewAction action = parsed.get();
+		if (!isThisEnvironment(action)) {
+			return otherEnvironment(action);
+		}
 		String reviewerId = userId(interaction);
 		// 모달이 떠 있는 사이 권한이 빠졌을 수 있어 제출 때도 다시 검사
 		if (!isReviewer(interaction, reviewerId)) {
@@ -100,14 +107,16 @@ public class DiscordInteractionService {
 		}
 		log.info("단체 미승인 처리: organizationId={}, discordUserId={}", action.organizationId(), reviewerId);
 		return DiscordInteractionResponse.updateMessage(
-			DiscordReviewMessages.reviewResult(ReviewStatus.REJECTED, reviewerId, Instant.now(), reason));
+			DiscordReviewMessages.reviewResult(properties.messagePrefix(), ReviewStatus.REJECTED, reviewerId,
+				Instant.now(), reason));
 	}
 
 	private DiscordInteractionResponse approve(Long organizationId, String reviewerId) {
 		reviewService.approve(organizationId);
 		log.info("단체 승인 처리: organizationId={}, discordUserId={}", organizationId, reviewerId);
 		return DiscordInteractionResponse.updateMessage(
-			DiscordReviewMessages.reviewResult(ReviewStatus.APPROVED, reviewerId, Instant.now(), null));
+			DiscordReviewMessages.reviewResult(properties.messagePrefix(), ReviewStatus.APPROVED, reviewerId,
+				Instant.now(), null));
 	}
 
 	// 누를 때마다 새 presigned URL을 발급해 ephemeral로 보여줌 (고정 링크를 메시지에 남기지 않음)
@@ -124,7 +133,8 @@ public class DiscordInteractionService {
 			return alreadyReviewed(status);
 		}
 		return DiscordInteractionResponse.modal(
-			DiscordReviewMessages.customId(DiscordReviewMessages.ACTION_REJECT_MODAL, organizationId),
+			DiscordReviewMessages.customId(properties.environment(), DiscordReviewMessages.ACTION_REJECT_MODAL,
+				organizationId),
 			"단체 등록 미승인", DiscordReviewMessages.REASON_INPUT_ID, "미승인 사유 (대표자에게 전달됩니다)",
 			Organization.REJECT_REASON_MAX_LENGTH);
 	}
@@ -138,6 +148,18 @@ public class DiscordInteractionService {
 			return alreadyReviewed(reviewService.getReviewStatus(organizationId));
 		}
 		throw e;
+	}
+
+	private boolean isThisEnvironment(ReviewAction action) {
+		return properties.environment().equals(action.environment());
+	}
+
+	// 봇과 Interactions 엔드포인트를 환경끼리 같이 써서 다른 환경 메시지의 버튼이 이 서버로 올 수 있음
+	private static DiscordInteractionResponse otherEnvironment(ReviewAction action) {
+		log.warn("다른 환경의 단체 심사 버튼: environment={}, organizationId={}", action.environment(),
+			action.organizationId());
+		return DiscordInteractionResponse.ephemeral(
+			"[" + action.environment().toUpperCase(Locale.ROOT) + "] 환경의 단체라 이 서버에서 처리할 수 없습니다.");
 	}
 
 	private static DiscordInteractionResponse alreadyReviewed(ReviewStatus status) {

@@ -28,3 +28,5 @@ data:
   # 승인/미승인 버튼을 누를 수 있는 역할 id와 사용자 id (콤마로 여러 개). 둘 다 비면 아무도 못 누른다
   DISCORD_ALLOWED_ROLE_IDS: "1563426045573468160"
   DISCORD_ALLOWED_USER_IDS: ""
+  # 메시지 접두어와 버튼 custom_id에 넣는 환경 이름 (dev와 운영이 같은 봇, 채널을 씀)
+  DISCORD_ENVIRONMENT: "prod"

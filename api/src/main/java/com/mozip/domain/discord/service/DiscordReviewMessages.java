@@ -34,9 +34,9 @@ public final class DiscordReviewMessages {
 	private DiscordReviewMessages() {
 	}
 
-	// custom_id는 "org-review:동작:단체id"
-	public static String customId(String action, Long organizationId) {
-		return CUSTOM_ID_PREFIX + ":" + action + ":" + organizationId;
+	// custom_id는 "org-review:환경:동작:단체id". 다른 환경 서버가 버튼을 받아도 같은 id의 다른 단체를 처리하지 않게 환경을 넣음
+	public static String customId(String environment, String action, Long organizationId) {
+		return CUSTOM_ID_PREFIX + ":" + environment + ":" + action + ":" + organizationId;
 	}
 
 	// 우리 형식이 아닌 custom_id면 빈 값
@@ -45,18 +45,19 @@ public final class DiscordReviewMessages {
 			return Optional.empty();
 		}
 		String[] parts = customId.split(":");
-		if (parts.length != 3 || !CUSTOM_ID_PREFIX.equals(parts[0])) {
+		if (parts.length != 4 || !CUSTOM_ID_PREFIX.equals(parts[0])) {
 			return Optional.empty();
 		}
 		try {
-			return Optional.of(new ReviewAction(parts[1], Long.parseLong(parts[2])));
+			return Optional.of(new ReviewAction(parts[1], parts[2], Long.parseLong(parts[3])));
 		} catch (NumberFormatException e) {
 			return Optional.empty();
 		}
 	}
 
 	// 심사 요청 메시지 (단체 정보 embed + 승인/미승인 버튼). 재등록이면 제목을 바꾸고 이전 미승인 사유를 같이 보여 줌
-	public static Map<String, Object> reviewRequest(OrganizationReviewRequestedEvent event) {
+	public static Map<String, Object> reviewRequest(OrganizationReviewRequestedEvent event, String environment,
+		String prefix) {
 		List<Map<String, Object>> fields = new ArrayList<>();
 		fields.add(field("단체 이름", event.name(), false));
 		fields.add(field("유형", typeLabel(event.type(), event.councilLevel()), true));
@@ -75,17 +76,18 @@ public final class DiscordReviewMessages {
 			"title", "단체 id " + event.organizationId(),
 			"fields", fields);
 		List<Map<String, Object>> buttonComponents = new ArrayList<>(List.of(
-			button("승인", BUTTON_STYLE_SUCCESS, customId(ACTION_APPROVE, event.organizationId())),
-			button("미승인", BUTTON_STYLE_DANGER, customId(ACTION_REJECT, event.organizationId()))));
+			button("승인", BUTTON_STYLE_SUCCESS, customId(environment, ACTION_APPROVE, event.organizationId())),
+			button("미승인", BUTTON_STYLE_DANGER, customId(environment, ACTION_REJECT, event.organizationId()))));
 		if (hasProofFile) {
 			buttonComponents.add(
-				button("증빙 파일 보기", BUTTON_STYLE_SECONDARY, customId(ACTION_VIEW_PROOF, event.organizationId())));
+				button("증빙 파일 보기", BUTTON_STYLE_SECONDARY,
+					customId(environment, ACTION_VIEW_PROOF, event.organizationId())));
 		}
 		Map<String, Object> buttons = Map.of(
 			"type", COMPONENT_ACTION_ROW,
 			"components", buttonComponents);
 		return Map.of(
-			"content", event.isResubmission() ? "**단체 재등록 심사 요청**" : "**단체 등록 심사 요청**",
+			"content", "**" + prefix + (event.isResubmission() ? "단체 재등록 심사 요청" : "단체 등록 심사 요청") + "**",
 			"embeds", List.of(embed),
 			"components", List.of(buttons),
 			// 단체 이름 등에 섞인 @everyone, 역할 멘션이 실제 알림으로 가지 않게 함
@@ -93,10 +95,10 @@ public final class DiscordReviewMessages {
 	}
 
 	// 처리 후 원래 메시지 본문을 대체할 결과 (시각은 보는 사람 시간대로 표시되는 디스코드 타임스탬프)
-	public static String reviewResult(ReviewStatus status, String reviewerUserId, Instant reviewedAt,
+	public static String reviewResult(String prefix, ReviewStatus status, String reviewerUserId, Instant reviewedAt,
 		String rejectReason) {
 		StringBuilder content = new StringBuilder()
-			.append("**단체 등록 심사 완료: ").append(statusLabel(status)).append("**\n")
+			.append("**").append(prefix).append("단체 등록 심사 완료: ").append(statusLabel(status)).append("**\n")
 			.append("처리자: <@").append(reviewerUserId).append(">\n")
 			.append("처리 시각: <t:").append(reviewedAt.getEpochSecond()).append(":f>");
 		if (rejectReason != null) {
@@ -145,7 +147,7 @@ public final class DiscordReviewMessages {
 		return Map.of("type", COMPONENT_BUTTON, "style", style, "label", label, "custom_id", customId);
 	}
 
-	public record ReviewAction(String action, Long organizationId) {
+	public record ReviewAction(String environment, String action, Long organizationId) {
 	}
 
 }
