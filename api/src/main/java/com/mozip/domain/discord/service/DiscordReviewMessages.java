@@ -18,14 +18,18 @@ public final class DiscordReviewMessages {
 	public static final String ACTION_APPROVE = "approve";
 	public static final String ACTION_REJECT = "reject";
 	public static final String ACTION_REJECT_MODAL = "reject-modal";
+	public static final String ACTION_VIEW_PROOF = "view-proof";
 	public static final String REASON_INPUT_ID = "reason";
 
 	private static final String CUSTOM_ID_PREFIX = "org-review";
 	private static final int COMPONENT_ACTION_ROW = 1;
 	private static final int COMPONENT_BUTTON = 2;
+	private static final int BUTTON_STYLE_SECONDARY = 2;
 	private static final int BUTTON_STYLE_SUCCESS = 3;
 	private static final int BUTTON_STYLE_DANGER = 4;
 	private static final String EMPTY = "없음";
+	// GET presigned URL 유효시간(10분)이 지나면 못 열어서, 본문에는 링크를 싣지 않고 버튼으로 매번 새로 발급
+	private static final String PROOF_FILE_VIA_BUTTON = "아래 \"증빙 파일 보기\" 버튼으로 확인";
 
 	private DiscordReviewMessages() {
 	}
@@ -61,7 +65,8 @@ public final class DiscordReviewMessages {
 		fields.add(field("대표자", event.representativeName() + " (회원 id " + event.representativeUserId() + ")", false));
 		fields.add(field("단체 메일", event.email(), false));
 		fields.add(field("증빙 링크", event.proofLink(), false));
-		fields.add(field("증빙 파일", event.proofFileUrl(), false));
+		boolean hasProofFile = event.proofFileKey() != null;
+		fields.add(field("증빙 파일", hasProofFile ? PROOF_FILE_VIA_BUTTON : event.proofFileUrl(), false));
 		if (event.isResubmission()) {
 			fields.add(field("이전 미승인 사유", event.previousRejectReason(), false));
 		}
@@ -69,11 +74,16 @@ public final class DiscordReviewMessages {
 		Map<String, Object> embed = Map.of(
 			"title", "단체 id " + event.organizationId(),
 			"fields", fields);
+		List<Map<String, Object>> buttonComponents = new ArrayList<>(List.of(
+			button("승인", BUTTON_STYLE_SUCCESS, customId(ACTION_APPROVE, event.organizationId())),
+			button("미승인", BUTTON_STYLE_DANGER, customId(ACTION_REJECT, event.organizationId()))));
+		if (hasProofFile) {
+			buttonComponents.add(
+				button("증빙 파일 보기", BUTTON_STYLE_SECONDARY, customId(ACTION_VIEW_PROOF, event.organizationId())));
+		}
 		Map<String, Object> buttons = Map.of(
 			"type", COMPONENT_ACTION_ROW,
-			"components", List.of(
-				button("승인", BUTTON_STYLE_SUCCESS, customId(ACTION_APPROVE, event.organizationId())),
-				button("미승인", BUTTON_STYLE_DANGER, customId(ACTION_REJECT, event.organizationId()))));
+			"components", buttonComponents);
 		return Map.of(
 			"content", event.isResubmission() ? "**단체 재등록 심사 요청**" : "**단체 등록 심사 요청**",
 			"embeds", List.of(embed),
