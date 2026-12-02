@@ -29,6 +29,10 @@ import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.entity.AttachmentType;
 import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.interview.entity.Interview;
+import com.mozip.domain.interview.entity.InterviewApplicant;
+import com.mozip.domain.interview.repository.InterviewApplicantRepository;
+import com.mozip.domain.interview.repository.InterviewRepository;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -90,6 +94,12 @@ class ApplicationGraphqlControllerTest {
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private InterviewRepository interviewRepository;
+
+	@Autowired
+	private InterviewApplicantRepository interviewApplicantRepository;
 
 	@MockitoBean
 	private FileService fileService;
@@ -377,6 +387,180 @@ class ApplicationGraphqlControllerTest {
 					.asInstanceOf(InstanceOfAssertFactories.LIST)
 					.anySatisfy(fe -> assertThat(fe).hasFieldOrPropertyWithValue("field", "profileImage"));
 			});
+	}
+
+	@Test
+	@DisplayName("로그인 없이 myApplications를 부르면 COMMON_401이다")
+	void myApplicationsRequiresLogin() {
+		graphQlTester.document("{ myApplications { tabCounts { writing inProgress ended } } }")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_401"));
+	}
+
+	@Test
+	@DisplayName("myApplications는 작성 중/진행 중/종료 탭으로 나누고 tabCounts를 돌려주며, 철회된 지원서는 뺀다")
+	void myApplicationsGroupsIntoTabsAndExcludesWithdrawn() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		Organization organization = organizationRepository.save(
+			Organization.create("탭 테스트 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting inProgressPosting = publishedPosting(operator, organization, "진행 중 공고 " + System.nanoTime());
+		Application inProgressApplication = submitApplication(applicant, inProgressPosting);
+
+		Posting endedPosting = publishedPosting(operator, organization, "종료 공고 " + System.nanoTime());
+		Application endedApplication = submitApplication(applicant, endedPosting);
+		jdbcTemplate.update("update postings set status = 'ENDED' where id = ?", endedPosting.getId());
+
+		Posting writingPosting = publishedPosting(operator, organization, "작성 중 공고 " + System.nanoTime());
+		Application writingApplication = applicationService.saveDraft(applicant.getId(), writingPosting.getId(),
+			new ApplicationInput(null, List.of(), null, null, null, null));
+
+		Posting withdrawnPosting = publishedPosting(operator, organization, "철회 공고 " + System.nanoTime());
+		Application withdrawnApplication = submitApplication(applicant, withdrawnPosting);
+		jdbcTemplate.update("update applications set withdrawn_at = now() where id = ?", withdrawnApplication.getId());
+
+		HttpGraphQlTester asApplicant = asUser(applicant);
+		String query = """
+			query($tab: MyApplicationTab) {
+				myApplications(tab: $tab) {
+					tabCounts { writing inProgress ended }
+					applications { id }
+				}
+			}
+			""";
+
+		var allTabsResponse = asApplicant.document(query)
+			.variable("tab", null)
+			.execute();
+		allTabsResponse.path("myApplications.tabCounts.writing").entity(Integer.class).isEqualTo(1);
+		allTabsResponse.path("myApplications.tabCounts.inProgress").entity(Integer.class).isEqualTo(1);
+		allTabsResponse.path("myApplications.tabCounts.ended").entity(Integer.class).isEqualTo(1);
+		List<String> allIds = allTabsResponse.path("myApplications.applications[*].id")
+			.entityList(String.class).get();
+		assertThat(allIds).containsExactlyInAnyOrder(inProgressApplication.getId().toString(),
+			endedApplication.getId().toString(), writingApplication.getId().toString());
+
+		var endedTabResponse = asApplicant.document(query)
+			.variable("tab", "ENDED")
+			.execute();
+		endedTabResponse.path("myApplications.tabCounts.ended").entity(Integer.class).isEqualTo(1);
+		endedTabResponse.path("myApplications.applications[*].id").entityList(String.class)
+			.containsExactly(endedApplication.getId().toString());
+	}
+
+	@Test
+	@DisplayName("Application.interview은 그 공고 단체 운영진에게는 배정돼 있으면 항상 보이고, 지원자 본인에게는 발표 후·합격·타임테이블 확정 후에만 보인다")
+	void applicationInterviewVisibility() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		Organization organization = organizationRepository.save(
+			Organization.create("면접 정보 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+		Posting posting = publishedPosting(operator, organization, "면접 정보 공고 " + System.nanoTime());
+		Application application = submitApplication(applicant, posting);
+
+		LocalDateTime startAt = LocalDateTime.of(2026, 10, 21, 13, 0);
+		Interview interview = interviewRepository.save(Interview.create(posting, startAt, startAt.plusMinutes(20), 1));
+		interview.changeLocation("401호");
+		interviewRepository.save(interview);
+		interviewApplicantRepository.save(InterviewApplicant.create(interview, application));
+
+		String query = "query($id: ID!) { application(id: $id) { interview { startAt endAt location } } }";
+
+		// 운영진은 발표 전/확정 전이어도 배정돼 있으면 항상 봄
+		asUser(operator).document(query)
+			.variable("id", application.getId())
+			.execute()
+			.errors().verify()
+			.path("application.interview.location").entity(String.class).isEqualTo("401호");
+
+		// 지원자 본인은 발표 전이라 아직 안 보임
+		asUser(applicant).document(query)
+			.variable("id", application.getId())
+			.execute()
+			.path("application.interview").valueIsNull();
+
+		jdbcTemplate.update("update applications set doc_result = 'PASS' where id = ?", application.getId());
+		jdbcTemplate.update(
+			"update postings set status = 'DOC_RESULT_NOTICE', timetable_confirmed_at = now() where id = ?",
+			posting.getId());
+
+		asUser(applicant).document(query)
+			.variable("id", application.getId())
+			.execute()
+			.path("application.interview.location").entity(String.class).isEqualTo("401호")
+			.path("application.interview.startAt").entity(String.class).satisfies(
+				value -> assertThat(value).isNotBlank());
+	}
+
+	@Test
+	@DisplayName("ZIP 첨부를 허용한 문항에 올리면 저장/제출이 통과하고, 다운로드 url은 원래 파일명으로 presignGet을 호출한다")
+	void zipAttachmentIsAllowedAndDownloadsWithOriginalFileName() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		School school = schoolRepository.save(
+			School.create("ZIP 첨부 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
+		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
+		Organization organization = organizationRepository.save(
+			Organization.create("ZIP 첨부 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("ZIP 첨부 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "첨부", null, false, null,
+				new QuestionOptionsInput(null, null, null, 5, true, false, List.of(FileType.ZIP)), 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		String fileKey = "application-attachment/2026/02/uuid.zip";
+		when(fileService.headObjectSize(fileKey)).thenReturn(1024L);
+		when(fileService.presignGet(fileKey, "포트폴리오.zip")).thenReturn("https://presigned.example/named.zip");
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null,
+				List.of(new AnswerInput(questionId, null,
+					List.of(new AttachmentInput(AttachmentType.FILE, fileKey, "포트폴리오.zip")))),
+				null, null, null, null));
+		applicationService.submit(applicant.getId(), application.getId());
+
+		asUser(applicant).document("""
+			query($id: ID!) {
+				application(id: $id) { status answers { attachments { url fileName } } }
+			}
+			""")
+			.variable("id", application.getId())
+			.execute()
+			.path("application.status").entity(String.class).isEqualTo("SUBMITTED")
+			.path("application.answers[0].attachments[0].url").entity(String.class)
+			.isEqualTo("https://presigned.example/named.zip")
+			.path("application.answers[0].attachments[0].fileName").entity(String.class).isEqualTo("포트폴리오.zip");
+	}
+
+	private Posting publishedPosting(User operator, Organization organization, String title) {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput(title));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		return posting;
+	}
+
+	// submit은 학교 인증을 요구해서, 아직 인증되지 않은 지원자는 여기서 바로 인증시킴
+	private Application submitApplication(User applicant, Posting posting) {
+		School school = schoolRepository.save(
+			School.create("지원 테스트대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
+		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+		return applicationService.submit(applicant.getId(), application.getId());
 	}
 
 	private PostingDraftInput basicInput(String title) {

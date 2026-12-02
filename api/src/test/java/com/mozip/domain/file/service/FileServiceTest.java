@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
@@ -57,6 +59,8 @@ class FileServiceTest {
 		"POSTING_IMAGE, image/png, 10",
 		"APPLICATION_ATTACHMENT, application/pdf, 20",
 		"APPLICATION_ATTACHMENT, video/mp4, 20",
+		"APPLICATION_ATTACHMENT, application/zip, 20",
+		"APPLICATION_ATTACHMENT, application/x-zip-compressed, 20",
 		"PROFILE_IMAGE, image/png, 10",
 		"ORG_PROOF, application/pdf, 10"
 	})
@@ -136,6 +140,51 @@ class FileServiceTest {
 		String url = fileService.presignGet("posting-image/2026/01/a.png");
 
 		assertThat(url).isEqualTo("https://s3.example.com/read");
+	}
+
+	@Test
+	@DisplayName("APPLICATION_ATTACHMENT는 application/zip, application/x-zip-compressed도 .zip으로 받는다")
+	void applicationAttachmentAllowsZip() throws Exception {
+		stubPresignPut("https://s3.example.com/presigned");
+		stubPresignGet("https://s3.example.com/preview");
+
+		PresignedUrlResponse zip = fileService.issuePresignedUrl(
+			new PresignedUrlRequest(FilePurpose.APPLICATION_ATTACHMENT, "portfolio.zip", "application/zip", 1000L));
+		PresignedUrlResponse xZip = fileService.issuePresignedUrl(new PresignedUrlRequest(
+			FilePurpose.APPLICATION_ATTACHMENT, "portfolio.zip", "application/x-zip-compressed", 1000L));
+
+		assertThat(zip.fileKey()).startsWith("application-attachment/").endsWith(".zip");
+		assertThat(xZip.fileKey()).startsWith("application-attachment/").endsWith(".zip");
+	}
+
+	@Test
+	@DisplayName("fileName을 주면 Content-Disposition에 RFC 5987(filename*)로 인코딩해 담는다")
+	void presignGetWithFileNameSetsContentDisposition() throws Exception {
+		ArgumentCaptor<GetObjectPresignRequest> captor = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+		PresignedGetObjectRequest presigned = mock(PresignedGetObjectRequest.class);
+		when(presigned.url()).thenReturn(URI.create("https://s3.example.com/read").toURL());
+		when(s3Presigner.presignGetObject(captor.capture())).thenReturn(presigned);
+
+		fileService.presignGet("application-attachment/2026/02/a.pdf", "결과 보고서.pdf");
+
+		String disposition = captor.getValue().getObjectRequest().responseContentDisposition();
+		assertThat(disposition).startsWith("attachment; filename*=UTF-8''");
+		String encoded = disposition.substring("attachment; filename*=UTF-8''".length());
+		assertThat(encoded).doesNotContain(" ", "+");
+		assertThat(URLDecoder.decode(encoded, StandardCharsets.UTF_8)).isEqualTo("결과 보고서.pdf");
+	}
+
+	@Test
+	@DisplayName("fileName 없이 부르면 Content-Disposition을 지정하지 않는다(로고/프로필처럼 바로 열림)")
+	void presignGetWithoutFileNameLeavesDispositionUnset() throws Exception {
+		ArgumentCaptor<GetObjectPresignRequest> captor = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+		PresignedGetObjectRequest presigned = mock(PresignedGetObjectRequest.class);
+		when(presigned.url()).thenReturn(URI.create("https://s3.example.com/read").toURL());
+		when(s3Presigner.presignGetObject(captor.capture())).thenReturn(presigned);
+
+		fileService.presignGet("posting-image/2026/01/a.png");
+
+		assertThat(captor.getValue().getObjectRequest().responseContentDisposition()).isNull();
 	}
 
 	@Test
