@@ -281,6 +281,22 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("기존 자동완성 API로 IT 이외 직무와 영문 직무도 조회한다")
+	void suggestsJobKeywordsThroughGraphql() {
+		asUser(saveUser()).document("""
+			query {
+				it: keywordSuggestions(prefix: "백엔드")
+				medical: keywordSuggestions(prefix: "간호")
+				english: keywordSuggestions(prefix: "java")
+			}
+			""")
+			.execute()
+			.path("it").entityList(String.class).contains("백엔드/서버개발")
+			.path("medical").entityList(String.class).contains("간호사")
+			.path("english").entityList(String.class).contains("Java", "Javascript");
+	}
+
+	@Test
 	@DisplayName("키워드가 10개를 넘으면 COMMON_400과 피그마 문구의 fieldErrors로 응답한다")
 	void tooManyKeywords() {
 		User user = saveUser();

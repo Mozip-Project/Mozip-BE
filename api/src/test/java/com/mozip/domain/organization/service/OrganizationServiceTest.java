@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -472,7 +473,7 @@ class OrganizationServiceTest {
 	}
 
 	@Test
-	@DisplayName("키워드 자동완성은 승인된 단체의 접두 일치만, 많이 쓰인 순으로 돌려주고 빈 접두어면 빈 목록이다")
+	@DisplayName("키워드 자동완성은 승인된 단체의 인기 키워드부터 반환하고 직무 후보를 보완한다")
 	void keywordSuggestions() {
 		Organization first = create(user, OrganizationTestFixtures.unionClub());
 		Organization second = create(user, OrganizationTestFixtures.unionClub());
@@ -488,11 +489,46 @@ class OrganizationServiceTest {
 		jdbcTemplate.update("update organizations set review_status = 'APPROVED' where id in (?, ?)",
 			first.getId(), second.getId());
 
-		assertThat(organizationService.getKeywordSuggestions("개")).containsExactly("개발자", "개발");
+		assertThat(organizationService.getKeywordSuggestions("개")).startsWith("개발자", "개발")
+			.contains("개발PM").doesNotContain("개발팀").hasSizeLessThanOrEqualTo(10);
 		assertThat(organizationService.getKeywordSuggestions("개발자")).containsExactly("개발자");
 		assertThat(organizationService.getKeywordSuggestions("%")).isEmpty();
 		assertThat(organizationService.getKeywordSuggestions("  ")).isEmpty();
 		assertThat(organizationService.getKeywordSuggestions("개".repeat(21))).isEmpty();
+	}
+
+	@Test
+	@DisplayName("단체에 사용된 적 없는 직무 키워드도 자동완성 후보로 반환한다")
+	void suggestsCatalogKeywordsWithoutOrganizationUsage() {
+		assertThat(organizationService.getKeywordSuggestions("백엔드")).contains("백엔드/서버개발");
+		assertThat(organizationService.getKeywordSuggestions("간호")).contains("간호사");
+		assertThat(organizationService.getKeywordSuggestions("java")).contains("Java", "Javascript");
+	}
+
+	@Test
+	@DisplayName("기존 단체 키워드를 직무 키워드보다 먼저 반환하고 대소문자만 다른 후보는 합친다")
+	void keepsExistingKeywordAndDeduplicatesCatalog() {
+		Organization organization = create(user, OrganizationTestFixtures.unionClub());
+		organizationService.updateOrganization(user.getId(), organization.getId(),
+			profileInput(List.of(OrganizationField.IT_DEV), List.of("java"), List.of("https://mozip.kr")));
+		keywordRepository.flush();
+		jdbcTemplate.update("update organizations set review_status = 'APPROVED' where id = ?", organization.getId());
+
+		assertThat(organizationService.getKeywordSuggestions("ja")).startsWith("java")
+			.contains("Javascript").doesNotContain("Java").doesNotHaveDuplicates();
+	}
+
+	@Test
+	@DisplayName("기존 단체 키워드로 10개가 채워지면 직무 후보를 추가하지 않는다")
+	void limitsCombinedSuggestions() {
+		Organization organization = create(user, OrganizationTestFixtures.unionClub());
+		List<String> keywords = IntStream.range(0, 10).mapToObj(i -> "개발테스트" + i).toList();
+		organizationService.updateOrganization(user.getId(), organization.getId(),
+			profileInput(List.of(OrganizationField.IT_DEV), keywords, List.of("https://mozip.kr")));
+		keywordRepository.flush();
+		jdbcTemplate.update("update organizations set review_status = 'APPROVED' where id = ?", organization.getId());
+
+		assertThat(organizationService.getKeywordSuggestions("개발")).containsExactlyElementsOf(keywords);
 	}
 
 	@Test
