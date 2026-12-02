@@ -69,6 +69,13 @@
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
   (결정 009)으로 이어서 연결해야 함
 
+- #184(`Notification.message`)에서 발견, A·B 둘 다 확인 필요: `Notification.message`로 지원자 본인도 `Message`에 닿을 수 있게
+  되면서, `Message.sender: User!`도 같이 열림. `deliveries`는 운영진이 아니면 빈 배열로 막았지만(위 행), `sender`는 그대로라
+  지원자가 `message.sender.phone`/`contactEmail` 등으로 그 메시지를 보낸 운영진의 연락처를 볼 수 있음. `sender`가
+  `User!`(non-null)라 운영진이 아닐 때 null을 주면 GraphQL이 부모 `Message`째로 null 처리해 버려(subject/body도 같이
+  사라짐) 단순히 가릴 수 없음. 고치려면 `sender`를 nullable로 바꾸거나 이름만 주는 별도 타입을 만들어야 해서 스키마
+  변경이 필요함 — 이번 PR에는 넣지 않고 이슈로만 남김
+
 - #168(같은 공고의 여러 포지션 지원)에서 정한 것. B 확인 필요
   - `applications`의 `unique(posting_id, user_id)`를 없애고, 포지션별 모집은 `(posting_id, position_id, user_id)`,
     통합 모집(position_id is null)은 `(posting_id, user_id)` 부분 unique index로 바꿈(`168_application_position_unique.sql`).
