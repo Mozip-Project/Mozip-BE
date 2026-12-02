@@ -3,9 +3,7 @@ package com.mozip.domain.posting.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -23,10 +21,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.domain.application.dto.AnswerInput;
-import com.mozip.domain.application.dto.ApplicationInput;
-import com.mozip.domain.application.entity.Application;
-import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -34,13 +28,9 @@ import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
-import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
 import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
-import com.mozip.domain.posting.dto.QuestionOptionsInput;
-import com.mozip.domain.posting.entity.AssignRule;
-import com.mozip.domain.posting.entity.InterviewTimeRange;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
@@ -48,7 +38,6 @@ import com.mozip.domain.posting.entity.Question;
 import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingConflictReason;
 import com.mozip.domain.posting.exception.PostingErrorCode;
-import com.mozip.domain.posting.repository.InterviewTimeRangeRepository;
 import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
@@ -70,9 +59,6 @@ class PostingUpdateTest {
 	private PostingService postingService;
 
 	@Autowired
-	private ApplicationService applicationService;
-
-	@Autowired
 	private PostingRepository postingRepository;
 
 	@Autowired
@@ -80,9 +66,6 @@ class PostingUpdateTest {
 
 	@Autowired
 	private QuestionRepository questionRepository;
-
-	@Autowired
-	private InterviewTimeRangeRepository interviewTimeRangeRepository;
 
 	@Autowired
 	private OrganizationRepository organizationRepository;
@@ -183,7 +166,7 @@ class PostingUpdateTest {
 	}
 
 	@Test
-	@DisplayName("제목을 바꿔도 상태(RECRUITING)는 그대로 유지된다")
+	@DisplayName("1단계(기본 정보) 필드를 바꿔도 상태(RECRUITING)는 그대로 유지된다")
 	void keepsStatusAndUpdatesTitle() {
 		Posting posting = publishedPosting("상태 유지용");
 
@@ -194,17 +177,56 @@ class PostingUpdateTest {
 	}
 
 	@Test
-	@DisplayName("hasInterview를 바꾸면 POSTING_409(HAS_INTERVIEW_CHANGED)를 던진다")
-	void rejectsHasInterviewChange() {
-		Posting posting = publishedPosting("면접 여부 확인용");
+	@DisplayName("2단계(모집 일정) 발표 예정일을 바꿀 수 있다")
+	void updatesResultSchedule() {
+		Posting posting = publishedPosting("발표 예정일 수정용");
+		LocalDateTime recruitEndAt = posting.getRecruitEndAt();
+		LocalDateTime newDocResultScheduledAt = recruitEndAt.plusDays(5);
+		LocalDateTime newFinalResultScheduledAt = recruitEndAt.plusDays(9);
 
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(), withHasInterview(true)))
+		Posting updated = postingService.updatePosting(operator.getId(), posting.getId(),
+			withResultSchedule(newDocResultScheduledAt, newFinalResultScheduledAt));
+
+		assertThat(updated.getDocResultScheduledAt()).isEqualTo(newDocResultScheduledAt);
+		assertThat(updated.getFinalResultScheduledAt()).isEqualTo(newFinalResultScheduledAt);
+	}
+
+	@Test
+	@DisplayName("최종 결과 발표 예정일을 모집 종료보다 앞선 시각으로 바꾸면 POSTING_400이고, 실제로는 저장되지 않는다(롤백)")
+	void rejectsFullValidationFailureAndSavesNothing() {
+		Posting posting = publishedPosting("전체 검증용");
+		LocalDateTime recruitEndAt = posting.getRecruitEndAt();
+		LocalDateTime originalFinalResultScheduledAt = posting.getFinalResultScheduledAt();
+
+		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
+			withResultSchedule(null, recruitEndAt.minusDays(1))))
 			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_INTERVIEW_CHANGED.name());
-			});
+			.extracting(e -> ((BusinessException)e).getErrorCode())
+			.isEqualTo(PostingErrorCode.INVALID_INPUT);
+
+		Posting unchanged = postingRepository.findById(posting.getId()).orElseThrow();
+		assertThat(unchanged.getFinalResultScheduledAt()).isEqualTo(originalFinalResultScheduledAt);
+	}
+
+	@Test
+	@DisplayName("positions/hasInterview/questions를 보내도 무시되고 반영되지 않는다")
+	void ignoresPositionsInterviewAndQuestionsFields() {
+		Posting posting = publishedPosting("3단계 이상 무시 확인용");
+		Position originalPosition = positionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
+		Question originalQuestion = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
+
+		postingService.updatePosting(operator.getId(), posting.getId(),
+			withIgnoredFields(List.of(new PositionInput(null, "무시됨", 1, 0)), true,
+				List.of(new QuestionInput(null, QuestionType.TEXT, "무시됨", null, true, 500, null, 0))));
+
+		List<Position> positions = positionRepository.findAllByPostingOrderBySortOrder(posting);
+		List<Question> questions = questionRepository.findAllByPostingOrderBySortOrder(posting);
+		assertThat(positions).hasSize(1);
+		assertThat(positions.get(0).getId()).isEqualTo(originalPosition.getId());
+		assertThat(positions.get(0).getName()).isEqualTo(originalPosition.getName());
+		assertThat(questions).hasSize(1);
+		assertThat(questions.get(0).getId()).isEqualTo(originalQuestion.getId());
+		assertThat(questions.get(0).getTitle()).isEqualTo(originalQuestion.getTitle());
 	}
 
 	@Test
@@ -231,220 +253,11 @@ class PostingUpdateTest {
 			.isEqualTo(CommonErrorCode.INVALID_INPUT);
 	}
 
-	@Test
-	@DisplayName("포지션을 전부 지워 필수 단계가 비면 POSTING_400을 던지고, 실제로는 저장되지 않는다(롤백)")
-	void rejectsFullValidationFailureAndSavesNothing() {
-		Posting posting = publishedPosting("전체 검증용");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withPositions(List.of())))
-			.isInstanceOf(BusinessException.class)
-			.extracting(e -> ((BusinessException)e).getErrorCode())
-			.isEqualTo(PostingErrorCode.INVALID_INPUT);
-
-		List<Position> remaining = positionRepository.findAllByPostingOrderBySortOrder(
-			postingRepository.findById(posting.getId()).orElseThrow());
-		assertThat(remaining).hasSize(1);
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있는데 포지션을 지우면 POSTING_409(HAS_SUBMITTED_APPLICATIONS)를 던진다")
-	void rejectsDeletingPositionWithSubmittedApplications() {
-		Posting posting = publishedPosting("포지션 삭제 거부용");
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplication(posting, position, question, "지원자1");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withPositions(List.of())))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_SUBMITTED_APPLICATIONS.name());
-			});
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있어도 포지션 이름 변경과 추가는 허용되고, 기존 포지션 id는 유지된다")
-	void allowsRenamingAndAddingPositionWithSubmittedApplications() {
-		Posting posting = publishedPosting("포지션 변경 허용용");
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplication(posting, position, question, "지원자1");
-		Long originalPositionId = position.getId();
-
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withPositions(List.of(new PositionInput(null, "서버", 1, 0), new PositionInput(null, "디자인", 1, 1))));
-
-		List<Position> positions = positionRepository.findAllByPostingOrderBySortOrder(posting);
-		assertThat(positions).hasSize(2);
-		assertThat(positions.get(0).getId()).isEqualTo(originalPositionId);
-		assertThat(positions.get(0).getName()).isEqualTo("서버");
-		assertThat(positions.get(1).getName()).isEqualTo("디자인");
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있는데 문항을 지우면 POSTING_409(HAS_SUBMITTED_APPLICATIONS)를 던진다")
-	void rejectsDeletingQuestionWithSubmittedApplications() {
-		Posting posting = publishedPosting("문항 삭제 거부용");
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplication(posting, position, question, "지원자1");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withQuestions(List.of())))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_SUBMITTED_APPLICATIONS.name());
-			});
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있는데 문항 유형을 바꾸면 POSTING_409(HAS_SUBMITTED_APPLICATIONS)를 던진다")
-	void rejectsChangingQuestionTypeWithSubmittedApplications() {
-		Posting posting = publishedPosting("문항 유형 변경 거부용");
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplication(posting, position, question, "지원자1");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withQuestions(List.of(new QuestionInput(null, QuestionType.SINGLE_CHOICE, "자기소개", null, true, null,
-				new QuestionOptionsInput(List.of("A", "B"), null, null, null), 0)))))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_SUBMITTED_APPLICATIONS.name());
-			});
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있어도 문항 문구 변경과 추가는 허용되고, 기존 문항 id는 유지된다")
-	void allowsChangingQuestionTextAndAddingWithSubmittedApplications() {
-		Posting posting = publishedPosting("문항 변경 허용용");
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplication(posting, position, question, "지원자1");
-		Long originalQuestionId = question.getId();
-
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withQuestions(List.of(
-				new QuestionInput(null, QuestionType.TEXT, "자기소개(수정)", "바뀐 설명", false, 300, null, 0),
-				new QuestionInput(null, QuestionType.TEXT, "지원 동기", null, true, 300, null, 1))));
-
-		List<Question> questions = questionRepository.findAllByPostingOrderBySortOrder(posting);
-		assertThat(questions).hasSize(2);
-		assertThat(questions.get(0).getId()).isEqualTo(originalQuestionId);
-		assertThat(questions.get(0).getTitle()).isEqualTo("자기소개(수정)");
-		assertThat(questions.get(1).getTitle()).isEqualTo("지원 동기");
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 없으면 포지션·문항 삭제도 모두 허용된다")
-	void allowsDeletingPositionAndQuestionWithoutSubmittedApplications() {
-		// 삭제해도 필수 단계(포지션·문항 1개 이상)가 깨지지 않도록 하나씩 더 추가해 둔 뒤, 원래(sortOrder 0) 것만 지움
-		Posting posting = publishedPosting("지원서 없음 확인용");
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0), new PositionInput(null, "프론트", 1, 1))));
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0),
-				new QuestionInput(null, QuestionType.TEXT, "지원 동기", null, true, 500, null, 1))));
-
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withPositions(List.of(new PositionInput(null, "프론트", 1, 1))));
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "지원 동기", null, true, 500, null, 1))));
-
-		assertThat(positionRepository.findAllByPostingOrderBySortOrder(posting)).extracting(Position::getName)
-			.containsExactly("프론트");
-		assertThat(questionRepository.findAllByPostingOrderBySortOrder(posting)).extracting(Question::getTitle)
-			.containsExactly("지원 동기");
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있는데 면접 시간대를 지우면 POSTING_409(HAS_SUBMITTED_APPLICATIONS)를 던진다")
-	void rejectsDeletingInterviewTimeRangeWithSubmittedApplications() {
-		LocalDate date = LocalDate.now().plusDays(10);
-		Posting posting = publishedInterviewPosting("시간대 삭제 거부용", date, LocalTime.of(10, 0), LocalTime.of(12, 0));
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplicationWithAvailableTime(posting, position, question, date.atTime(10, 0), "지원자1");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withInterviewRanges(List.of())))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_SUBMITTED_APPLICATIONS.name());
-			});
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있는데 면접 시간대를 좁히면 POSTING_409(HAS_SUBMITTED_APPLICATIONS)를 던진다")
-	void rejectsShrinkingInterviewTimeRangeWithSubmittedApplications() {
-		LocalDate date = LocalDate.now().plusDays(10);
-		Posting posting = publishedInterviewPosting("시간대 축소 거부용", date, LocalTime.of(10, 0), LocalTime.of(12, 0));
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplicationWithAvailableTime(posting, position, question, date.atTime(10, 0), "지원자1");
-
-		assertThatThrownBy(() -> postingService.updatePosting(operator.getId(), posting.getId(),
-			withInterviewRanges(List.of(new InterviewTimeRangeInput(null, date, LocalTime.of(10, 30), LocalTime.of(12, 0), null)))))
-			.isInstanceOf(BusinessException.class)
-			.satisfies(e -> {
-				BusinessException ex = (BusinessException)e;
-				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.CONFLICT);
-				assertThat(ex.getReason()).isEqualTo(PostingConflictReason.HAS_SUBMITTED_APPLICATIONS.name());
-			});
-	}
-
-	@Test
-	@DisplayName("제출된 지원서가 있어도 면접 시간대 확장과 추가는 허용되고, 기존 시간대 id는 유지된다")
-	void allowsExpandingAndAddingInterviewTimeRangeWithSubmittedApplications() {
-		LocalDate date = LocalDate.now().plusDays(10);
-		Posting posting = publishedInterviewPosting("시간대 확장 허용용", date, LocalTime.of(10, 0), LocalTime.of(12, 0));
-		Position position = onlyPosition(posting);
-		Question question = onlyQuestion(posting);
-		submitApplicationWithAvailableTime(posting, position, question, date.atTime(10, 0), "지원자1");
-		Long originalRangeId = interviewTimeRangeRepository.findAllByPostingOrderByDateAscStartTimeAsc(posting)
-			.get(0).getId();
-		LocalDate newDate = date.plusDays(1);
-
-		postingService.updatePosting(operator.getId(), posting.getId(),
-			withInterviewRanges(List.of(
-				new InterviewTimeRangeInput(null, date, LocalTime.of(9, 0), LocalTime.of(12, 30), null),
-				new InterviewTimeRangeInput(null, newDate, LocalTime.of(9, 0), LocalTime.of(10, 0), null))));
-
-		List<InterviewTimeRange> ranges = interviewTimeRangeRepository
-			.findAllByPostingOrderByDateAscStartTimeAsc(posting);
-		assertThat(ranges).hasSize(2);
-		assertThat(ranges.get(0).getId()).isEqualTo(originalRangeId);
-		assertThat(ranges.get(0).getStartTime()).isEqualTo(LocalTime.of(9, 0));
-		assertThat(ranges.get(0).getEndTime()).isEqualTo(LocalTime.of(12, 30));
-	}
-
 	private Posting publishedPosting(String title) {
 		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput(title));
 		postingIds.add(posting.getId());
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
-		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
-			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
-		return postingService.publish(operator.getId(), posting.getId());
-	}
-
-	private Posting publishedInterviewPosting(String title, LocalDate date, LocalTime startTime, LocalTime endTime) {
-		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput(title));
-		postingIds.add(posting.getId());
-		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
-			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
-		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
-			withInterviewSetup(true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
-				List.of(new InterviewTimeRangeInput(null, date, startTime, endTime, List.of()))));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
 		return postingService.publish(operator.getId(), posting.getId());
@@ -464,34 +277,6 @@ class PostingUpdateTest {
 		return postingService.advanceStatus(operator.getId(), posting.getId(), PostingStatus.ENDED);
 	}
 
-	private Application submitApplication(Posting posting, Position position, Question question, String name) {
-		User applicant = saveUser(name);
-		applicant.verifySchool(school);
-		userRepository.save(applicant);
-		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(position.getId(), List.of(new AnswerInput(question.getId(), "답변", null)), null));
-		return applicationService.submit(applicant.getId(), application.getId());
-	}
-
-	private Application submitApplicationWithAvailableTime(Posting posting, Position position, Question question,
-		LocalDateTime availableTime, String name) {
-		User applicant = saveUser(name);
-		applicant.verifySchool(school);
-		userRepository.save(applicant);
-		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(position.getId(), List.of(new AnswerInput(question.getId(), "답변", null)),
-				List.of(availableTime)));
-		return applicationService.submit(applicant.getId(), application.getId());
-	}
-
-	private Position onlyPosition(Posting posting) {
-		return positionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
-	}
-
-	private Question onlyQuestion(Posting posting) {
-		return questionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
-	}
-
 	private User saveUser(String name) {
 		String phone = "0109" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
 		User user = userRepository.save(User.create(phone, "encoded", name, false, LocalDateTime.now()));
@@ -499,14 +284,19 @@ class PostingUpdateTest {
 		return user;
 	}
 
+	// 1 title, 2 content, 3 semester, 4 region, 5 fee, 6 allowEnrolled, 7 allowOnLeave, 8 eligibilityNote,
+	// 9 activityStartedOn, 10 activityEndedOn, 11 recruitStartAt, 12 recruitEndAt, 13 images,
+	// 14 noPosition, 15 positions, 16 hasInterview, 17 interviewMinutes, 18 breakMinutes,
+	// 19 assignRule, 20 maxApplicantsPerInterview, 21 maxParallelInterviews, 22 interviewTimeRanges,
+	// 23 docScorePerQuestion, 24 questions, 25 profilePhotoRequired, 26 docResultScheduledAt, 27 finalResultScheduledAt
 	private PostingDraftInput basicInput(String title) {
+		LocalDateTime recruitEndAt = LocalDateTime.now(LocalDateTimeScalar.ZONE).plusDays(7);
 		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"), ArgumentValue.ofNullable("서울"),
 			ArgumentValue.ofNullable("무료"), true, false, null,
-			null, null, LocalDateTime.now(LocalDateTimeScalar.ZONE), LocalDateTime.now(LocalDateTimeScalar.ZONE).plusDays(7),
-			null,
+			null, null, LocalDateTime.now(LocalDateTimeScalar.ZONE), recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, recruitEndAt.plusDays(3), recruitEndAt.plusDays(7));
 	}
 
 	private PostingDraftInput withTitle(String title) {
@@ -514,7 +304,7 @@ class PostingUpdateTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -522,7 +312,7 @@ class PostingUpdateTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -530,34 +320,26 @@ class PostingUpdateTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null, null, null);
 	}
 
-	private PostingDraftInput withHasInterview(boolean hasInterview) {
+	// positions/hasInterview/questions를 같이 보내도 updatePosting에서는 무시되는지 확인하는 테스트용
+	private PostingDraftInput withIgnoredFields(List<PositionInput> positions, boolean hasInterview,
+		List<QuestionInput> questions) {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
-			null, null,
+			false, positions,
 			hasInterview, null, null, null, null, null, null,
-			null, null);
+			true, questions, null, null, null);
 	}
 
-	private PostingDraftInput withInterviewSetup(Boolean hasInterview, Integer interviewMinutes, Integer breakMinutes,
-		AssignRule assignRule, Integer maxApplicantsPerInterview, Integer maxParallelInterviews,
-		List<InterviewTimeRangeInput> interviewTimeRanges) {
+	private PostingDraftInput withResultSchedule(LocalDateTime docResultScheduledAt,
+		LocalDateTime finalResultScheduledAt) {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			null, null,
-			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
-			maxParallelInterviews, interviewTimeRanges,
-			null, null);
-	}
-
-	private PostingDraftInput withInterviewRanges(List<InterviewTimeRangeInput> interviewTimeRanges) {
-		return new PostingDraftInput(null, null, null, null, null, null, null, null,
-			null, null, null, null, null,
-			null, null,
-			null, null, null, null, null, null, interviewTimeRanges,
-			null, null);
+			null, null, null, null, null, null, null,
+			null, null, null, docResultScheduledAt, finalResultScheduledAt);
 	}
 
 	private PostingDraftInput withRecruitStartAt(LocalDateTime recruitStartAt) {
@@ -565,7 +347,7 @@ class PostingUpdateTest {
 			null, null, recruitStartAt, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withRecruitEndAt(LocalDateTime recruitEndAt) {
@@ -573,7 +355,7 @@ class PostingUpdateTest {
 			null, null, null, recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 }

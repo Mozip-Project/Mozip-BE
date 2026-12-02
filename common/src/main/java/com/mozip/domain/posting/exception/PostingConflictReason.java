@@ -18,10 +18,6 @@ public enum PostingConflictReason {
 	// updatePosting을 DRAFT(아직 게시 전) 공고에 호출 (#156)
 	NOT_PUBLISHED,
 	// updatePosting을 ENDED 공고에 호출 (#156)
-	POSTING_ENDED,
-	// updatePosting에서 hasInterview를 바꾸려 함 (#156)
-	HAS_INTERVIEW_CHANGED,
-	// updatePosting에서 제출된 지원서가 있는데 포지션 삭제, 문항 삭제/유형 변경, 면접 시간대 삭제/축소를 하려 함 (#156)
-	HAS_SUBMITTED_APPLICATIONS
+	POSTING_ENDED
 
 }

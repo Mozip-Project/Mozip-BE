@@ -419,14 +419,11 @@ extend type Mutation {
     publishPosting(id: ID!): Posting!
     """
     게시된 공고(RECRUITING ~ FINAL_RESULT) 수정. 상태는 그대로 유지함.
-    input은 savePostingDraft와 같고 보낸 필드만 바뀜. 저장 전에 publishPosting과 같은 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨).
+    input은 savePostingDraft와 같은 타입이지만 1단계(기본 정보)와 2단계(모집 일정, 발표 예정일 포함)만 반영함.
+    positions/hasInterview/questions는 보내도 무시함(포지션·면접·문항은 제출된 지원서와 얽혀 있어 범위 밖).
+    저장 전에 publishPosting과 같은 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨).
     DRAFT면 POSTING_409(reason: NOT_PUBLISHED), ENDED면 POSTING_409(reason: POSTING_ENDED).
-    hasInterview를 바꾸면 POSTING_409(reason: HAS_INTERVIEW_CHANGED).
-    이미 지난 recruitStartAt을 바꾸거나 recruitEndAt을 지난 시각으로 바꾸면 COMMON_400.
-    positions/questions/interviewTimeRanges는 보낸 배열의 sortOrder(시간대는 positionId+date)로 기존 항목과 짝지어
-    그 자리에서 값만 바꾸고(id 유지), 짝이 없어진 기존 항목은 삭제함. 제출된 지원서가 있는 상태에서
-    포지션 삭제, 문항 삭제·유형 변경, 면접 시간대 삭제·축소를 하면 POSTING_409(reason: HAS_SUBMITTED_APPLICATIONS).
-    이름/문구/필수 여부 변경, 추가, 면접 시간대 확장은 지원서가 있어도 허용됨
+    이미 지난 recruitStartAt을 바꾸거나 recruitEndAt을 지난 시각으로 바꾸면 COMMON_400
     """
     updatePosting(id: ID!, input: PostingDraftInput!): Posting!
     """

@@ -7,7 +7,6 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,8 +22,6 @@ import org.springframework.graphql.data.ArgumentValue;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.mozip.domain.application.entity.ApplicationStatus;
-import com.mozip.domain.application.repository.ApplicationRepository;
 import com.mozip.domain.evaluation.repository.ReviewerRepository;
 import com.mozip.domain.evaluation.service.PostingResultChecker;
 import com.mozip.domain.file.dto.FilePurpose;
@@ -78,7 +75,6 @@ public class PostingService {
 	private static final int MAX_PAGE_SIZE = 50;
 
 	private final PostingRepository postingRepository;
-	private final ApplicationRepository applicationRepository;
 	private final PositionRepository positionRepository;
 	private final QuestionRepository questionRepository;
 	private final PostingImageRepository postingImageRepository;
@@ -142,10 +138,10 @@ public class PostingService {
 		return posting;
 	}
 
-	// 게시된(RECRUITING ~ FINAL_RESULT) 공고를 상태는 그대로 두고 수정. savePostingDraft와 달리
-	// positions/questions/interviewTimeRanges는 보낸 배열의 sortOrder(시간대는 positionId+date)로 기존 항목과 짝지어
-	// 그 자리에서 값만 바꾸고(id 보존, Application.position_id FK가 cascade 없는 RESTRICT라 삭제·재생성하면 깨짐),
-	// 짝이 없어진(=삭제된) 기존 항목이 있는데 제출된 지원서가 있으면 POSTING_409(HAS_SUBMITTED_APPLICATIONS) (#156)
+	// 게시된(RECRUITING ~ FINAL_RESULT) 공고를 상태는 그대로 두고 수정. 1단계(기본 정보)와 2단계(모집 일정,
+	// 발표 예정일 포함)만 바꿀 수 있고 positions/hasInterview/questions는 입력에 들어 있어도 반영하지 않음
+	// (포지션/면접/문항은 제출된 지원서와 얽혀 있어 #156에서는 범위에서 뺌). 저장 전에 publishPosting과 같은
+	// 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨)
 	@Transactional
 	public Posting updatePosting(Long userId, Long postingId, PostingDraftInput input) {
 		Posting posting = findById(postingId);
@@ -159,19 +155,9 @@ public class PostingService {
 			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.POSTING_ENDED)
 				.addContext("postingId", postingId);
 		}
-		if (input.hasInterview() != null && input.hasInterview() != posting.isHasInterview()) {
-			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.HAS_INTERVIEW_CHANGED)
-				.addContext("postingId", postingId);
-		}
 		validateScheduleNotInPast(posting, input);
 
-		boolean hasSubmittedApplications = !applicationRepository
-			.findAllByPostingAndStatus(posting, ApplicationStatus.SUBMITTED).isEmpty();
-
 		applyBasicStep(posting, input);
-		applyPositionsStepForUpdate(posting, input, hasSubmittedApplications);
-		applyInterviewStepForUpdate(posting, input, hasSubmittedApplications);
-		applyQuestionsStepForUpdate(posting, input, hasSubmittedApplications);
 
 		validateRequiredSteps(posting);
 		return posting;
@@ -190,210 +176,6 @@ public class PostingService {
 			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
 				.addContext("reason", "모집 종료를 지난 시각으로 바꿀 수 없어요");
 		}
-	}
-
-	private void applyPositionsStepForUpdate(Posting posting, PostingDraftInput input,
-		boolean hasSubmittedApplications) {
-		if (!touchesPositionsStep(input)) {
-			return;
-		}
-		boolean noPosition = orElse(input.noPosition(), posting.isNoPosition());
-		posting.updatePositionsStep(noPosition);
-
-		List<PositionInput> target = input.positions() != null ? input.positions()
-			: (noPosition ? List.of() : null);
-		if (target != null) {
-			replacePositionsPreservingMatched(posting, target, hasSubmittedApplications);
-		}
-	}
-
-	// sortOrder로 기존 Position과 짝지어, 짝이 있으면 그 행을 그대로 update, 없으면(새 sortOrder) 새로 만듦.
-	// 짝이 없어진(target에서 빠진) 기존 Position은 지우되, 제출된 지원서가 있으면 그 전에 거부함
-	private void replacePositionsPreservingMatched(Posting posting, List<PositionInput> targetInputs,
-		boolean hasSubmittedApplications) {
-		List<Position> current = positionRepository.findAllByPostingOrderBySortOrder(posting);
-		Map<Integer, Position> currentBySortOrder = current.stream()
-			.collect(Collectors.toMap(Position::getSortOrder, Function.identity()));
-		Set<Integer> targetSortOrders = targetInputs.stream().map(PositionInput::sortOrder)
-			.collect(Collectors.toSet());
-
-		List<Position> removed = current.stream()
-			.filter(p -> !targetSortOrders.contains(p.getSortOrder()))
-			.toList();
-		if (!removed.isEmpty() && hasSubmittedApplications) {
-			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.HAS_SUBMITTED_APPLICATIONS)
-				.addContext("postingId", posting.getId())
-				.addContext("reason", "포지션 삭제");
-		}
-
-		Set<Long> teamIds = targetInputs.stream().map(PositionInput::teamId).filter(Objects::nonNull)
-			.collect(Collectors.toSet());
-		Map<Long, Team> teams = resolveTeams(posting, teamIds);
-
-		positionRepository.deleteAll(removed);
-		List<Position> toCreate = new ArrayList<>();
-		for (PositionInput i : targetInputs) {
-			Team team = i.teamId() == null ? null : teams.get(i.teamId());
-			Position existing = currentBySortOrder.get(i.sortOrder());
-			if (existing != null) {
-				existing.update(team, i.name(), i.headcount());
-			} else {
-				toCreate.add(Position.create(posting, team, i.name(), i.headcount(), i.sortOrder()));
-			}
-		}
-		positionRepository.saveAll(toCreate);
-	}
-
-	private void applyInterviewStepForUpdate(Posting posting, PostingDraftInput input,
-		boolean hasSubmittedApplications) {
-		if (!touchesInterviewStep(input)) {
-			return;
-		}
-		boolean hasInterview = orElse(input.hasInterview(), posting.isHasInterview());
-		posting.updateInterviewStep(
-			hasInterview,
-			orElse(input.interviewMinutes(), posting.getInterviewMinutes()),
-			orElse(input.breakMinutes(), posting.getBreakMinutes()),
-			orElse(input.assignRule(), posting.getAssignRule()),
-			orElse(input.maxApplicantsPerInterview(), posting.getMaxApplicantsPerInterview()),
-			orElse(input.maxParallelInterviews(), posting.getMaxParallelInterviews()));
-
-		List<InterviewTimeRangeInput> target = input.interviewTimeRanges() != null ? input.interviewTimeRanges()
-			: (!hasInterview ? List.of() : null);
-		if (target != null) {
-			replaceInterviewTimeRangesPreservingMatched(posting, target, hasSubmittedApplications);
-		}
-	}
-
-	// (positionId, date)로 기존 InterviewTimeRange와 짝지음. 같은 키가 여러 개면(한 날에 같은 포지션 구간이 둘 이상)
-	// 순서대로 짝지어 비교함. 짝이 있으면 그 행을 그대로 update(범위가 좁아지면 "축소"), 없으면 새로 만듦.
-	// 짝이 없어진(삭제) 기존 항목이나 축소된 항목이 있는데 제출된 지원서가 있으면 거부함
-	private void replaceInterviewTimeRangesPreservingMatched(Posting posting,
-		List<InterviewTimeRangeInput> targetInputs, boolean hasSubmittedApplications) {
-		validateInterviewTimeRanges(targetInputs);
-		List<InterviewTimeRange> current = interviewTimeRangeRepository
-			.findAllByPostingOrderByDateAscStartTimeAsc(posting);
-
-		Map<String, List<InterviewTimeRange>> currentByKey = current.stream()
-			.collect(Collectors.groupingBy(
-				r -> rangeKey(r.getPosition() == null ? null : r.getPosition().getId(), r.getDate())));
-		Map<String, List<InterviewTimeRangeInput>> targetByKey = targetInputs.stream()
-			.collect(Collectors.groupingBy(i -> rangeKey(i.positionId(), i.date())));
-
-		Set<Long> positionIds = targetInputs.stream().map(InterviewTimeRangeInput::positionId)
-			.filter(Objects::nonNull).collect(Collectors.toSet());
-		Map<Long, Position> positions = resolvePositions(posting, positionIds);
-
-		List<InterviewTimeRange> toDelete = new ArrayList<>();
-		List<InterviewTimeRangeInput> toCreateInputs = new ArrayList<>();
-		boolean blocked = false;
-
-		Set<String> allKeys = new HashSet<>();
-		allKeys.addAll(currentByKey.keySet());
-		allKeys.addAll(targetByKey.keySet());
-		for (String key : allKeys) {
-			List<InterviewTimeRange> currentGroup = currentByKey.getOrDefault(key, List.of());
-			List<InterviewTimeRangeInput> targetGroup = targetByKey.getOrDefault(key, List.of());
-			int matched = Math.min(currentGroup.size(), targetGroup.size());
-			for (int i = 0; i < matched; i++) {
-				InterviewTimeRange existing = currentGroup.get(i);
-				InterviewTimeRangeInput matchedInput = targetGroup.get(i);
-				boolean shrunk = matchedInput.startTime().isAfter(existing.getStartTime())
-					|| matchedInput.endTime().isBefore(existing.getEndTime());
-				if (shrunk && hasSubmittedApplications) {
-					blocked = true;
-				}
-				Position position = matchedInput.positionId() == null ? null : positions.get(matchedInput.positionId());
-				existing.update(position, matchedInput.startTime(), matchedInput.endTime(),
-					matchedInput.closedSlots() == null ? List.of() : matchedInput.closedSlots());
-			}
-			if (currentGroup.size() > matched && hasSubmittedApplications) {
-				blocked = true;
-			}
-			toDelete.addAll(currentGroup.subList(matched, currentGroup.size()));
-			toCreateInputs.addAll(targetGroup.subList(matched, targetGroup.size()));
-		}
-
-		if (blocked) {
-			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.HAS_SUBMITTED_APPLICATIONS)
-				.addContext("postingId", posting.getId())
-				.addContext("reason", "면접 시간대 삭제 또는 축소");
-		}
-
-		interviewTimeRangeRepository.deleteAll(toDelete);
-		List<InterviewTimeRange> created = toCreateInputs.stream()
-			.map(i -> InterviewTimeRange.create(posting, i.positionId() == null ? null : positions.get(i.positionId()),
-				i.date(), i.startTime(), i.endTime(), i.closedSlots() == null ? List.of() : i.closedSlots()))
-			.toList();
-		interviewTimeRangeRepository.saveAll(created);
-	}
-
-	private static String rangeKey(Long positionId, LocalDate date) {
-		return positionId + "|" + date;
-	}
-
-	private void applyQuestionsStepForUpdate(Posting posting, PostingDraftInput input,
-		boolean hasSubmittedApplications) {
-		if (!touchesQuestionsStep(input)) {
-			return;
-		}
-		posting.updateQuestionsStep(
-			orElse(input.docScorePerQuestion(), Boolean.TRUE.equals(posting.getDocScorePerQuestion())));
-		if (input.questions() != null) {
-			replaceQuestionsPreservingMatched(posting, input.questions(), hasSubmittedApplications);
-		}
-	}
-
-	// sortOrder로 기존 Question과 짝지음. 짝이 있고 type이 같으면 그 행을 그대로 update, type이 다르면 지우고 새로 만듦
-	// (유형 변경은 update로 표현 안 하고 삭제+추가로 취급). 짝이 없어진(삭제) 기존 항목이나 유형이 바뀐 항목이 있는데
-	// 제출된 지원서가 있으면 거부함
-	private void replaceQuestionsPreservingMatched(Posting posting, List<QuestionInput> targetInputs,
-		boolean hasSubmittedApplications) {
-		List<Question> current = questionRepository.findAllByPostingOrderBySortOrder(posting);
-		Map<Integer, Question> currentBySortOrder = current.stream()
-			.collect(Collectors.toMap(Question::getSortOrder, Function.identity()));
-		Map<Integer, QuestionInput> targetBySortOrder = targetInputs.stream()
-			.collect(Collectors.toMap(QuestionInput::sortOrder, Function.identity()));
-
-		boolean anyDeleted = currentBySortOrder.keySet().stream()
-			.anyMatch(sortOrder -> !targetBySortOrder.containsKey(sortOrder));
-		boolean anyTypeChanged = currentBySortOrder.entrySet().stream()
-			.anyMatch(e -> targetBySortOrder.containsKey(e.getKey())
-				&& targetBySortOrder.get(e.getKey()).type() != e.getValue().getType());
-		if ((anyDeleted || anyTypeChanged) && hasSubmittedApplications) {
-			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.HAS_SUBMITTED_APPLICATIONS)
-				.addContext("postingId", posting.getId())
-				.addContext("reason", "문항 삭제 또는 유형 변경");
-		}
-
-		List<Question> toDelete = currentBySortOrder.entrySet().stream()
-			.filter(e -> !targetBySortOrder.containsKey(e.getKey())
-				|| targetBySortOrder.get(e.getKey()).type() != e.getValue().getType())
-			.map(Map.Entry::getValue)
-			.toList();
-		questionRepository.deleteAll(toDelete);
-
-		Set<Long> positionIds = targetInputs.stream().map(QuestionInput::positionId).filter(Objects::nonNull)
-			.collect(Collectors.toSet());
-		Map<Long, Position> positions = resolvePositions(posting, positionIds);
-
-		List<Question> toCreate = new ArrayList<>();
-		for (QuestionInput i : targetInputs) {
-			Position position = i.positionId() == null ? null : positions.get(i.positionId());
-			List<String> choices = i.options() != null ? i.options().choices() : null;
-			List<String> columns = i.options() != null ? i.options().columns() : null;
-			Integer maxRows = i.options() != null ? i.options().maxRows() : null;
-			Integer maxFiles = i.options() != null ? i.options().maxFiles() : null;
-			Question existing = currentBySortOrder.get(i.sortOrder());
-			if (existing != null && existing.getType() == i.type()) {
-				existing.update(position, i.title(), i.description(), i.required(), i.maxLength(), choices, columns,
-					maxRows, maxFiles);
-			} else {
-				toCreate.add(Question.create(posting, position, i.type(), i.title(), i.description(), i.required(),
-					i.maxLength(), choices, columns, maxRows, maxFiles, i.sortOrder()));
-			}
-		}
-		questionRepository.saveAll(toCreate);
 	}
 
 	@Transactional
