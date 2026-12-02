@@ -463,6 +463,10 @@ class ApplicationGraphqlControllerTest {
 		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
 		Posting posting = publishedPosting(operator, organization, "면접 정보 공고 " + System.nanoTime());
 		Application application = submitApplication(applicant, posting);
+		User unassignedApplicant = saveUser("미배정 지원자");
+		Application unassignedApplication = submitApplication(unassignedApplicant, posting);
+		User failedApplicant = saveUser("불합격 지원자");
+		Application failedApplication = submitApplication(failedApplicant, posting);
 
 		LocalDateTime startAt = LocalDateTime.of(2026, 10, 21, 13, 0);
 		Interview interview = interviewRepository.save(Interview.create(posting, startAt, startAt.plusMinutes(20), 1));
@@ -485,7 +489,9 @@ class ApplicationGraphqlControllerTest {
 			.execute()
 			.path("application.interview").valueIsNull();
 
-		jdbcTemplate.update("update applications set doc_result = 'PASS' where id = ?", application.getId());
+		jdbcTemplate.update("update applications set doc_result = 'PASS' where id in (?, ?)", application.getId(),
+			unassignedApplication.getId());
+		jdbcTemplate.update("update applications set doc_result = 'FAIL' where id = ?", failedApplication.getId());
 		jdbcTemplate.update(
 			"update postings set status = 'DOC_RESULT_NOTICE', timetable_confirmed_at = now() where id = ?",
 			posting.getId());
@@ -496,6 +502,18 @@ class ApplicationGraphqlControllerTest {
 			.path("application.interview.location").entity(String.class).isEqualTo("401호")
 			.path("application.interview.startAt").entity(String.class).satisfies(
 				value -> assertThat(value).isNotBlank());
+
+		// 발표 후·합격·확정이어도 면접 칸에 배정되지 않았으면 안 보임
+		asUser(unassignedApplicant).document(query)
+			.variable("id", unassignedApplication.getId())
+			.execute()
+			.path("application.interview").valueIsNull();
+
+		// 서류 불합격이면 발표 후·확정이어도 안 보임
+		asUser(failedApplicant).document(query)
+			.variable("id", failedApplication.getId())
+			.execute()
+			.path("application.interview").valueIsNull();
 	}
 
 	@Test

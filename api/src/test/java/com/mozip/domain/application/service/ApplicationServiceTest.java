@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -29,6 +30,7 @@ import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.entity.ApplicationStatus;
 import com.mozip.domain.application.entity.Attachment;
 import com.mozip.domain.application.entity.AttachmentType;
+import com.mozip.domain.application.entity.DocResult;
 import com.mozip.domain.application.exception.ApplicationConflictReason;
 import com.mozip.domain.application.exception.ApplicationErrorCode;
 import com.mozip.domain.application.exception.ApplicationForbiddenReason;
@@ -53,6 +55,7 @@ import com.mozip.domain.posting.entity.AssignRule;
 import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
+import com.mozip.domain.posting.entity.PostingStatus;
 import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingConflictReason;
 import com.mozip.domain.posting.exception.PostingErrorCode;
@@ -1219,6 +1222,51 @@ class ApplicationServiceTest {
 
 		assertThat(result).extracting(Application::getId).containsExactly(submitted.getId());
 		assertThat(draftOnly.getStatus()).isEqualTo(ApplicationStatus.DRAFT);
+	}
+
+	@Test
+	@DisplayName("isInterviewVisibleToOwner는 발표 전, 서류 불합격, 타임테이블 확정 전이면 false이고 모두 충족하면 true다")
+	void isInterviewVisibleToOwnerChecksAllThreeConditions() {
+		// 배정 여부는 이 메서드가 보지 않고 호출하는 쪽(ApplicationGraphqlController)이 따로 확인함
+		Application application = Application.create(null, null, applicant);
+		setDocResult(application, DocResult.PASS);
+		Posting posting = Posting.create(organization, "면접 정보 공고");
+
+		setPostingStatus(posting, PostingStatus.DOC_REVIEW);
+		assertThat(applicationService.isInterviewVisibleToOwner(application, posting)).isFalse();
+
+		setPostingStatus(posting, PostingStatus.DOC_RESULT_NOTICE);
+		setDocResult(application, DocResult.FAIL);
+		assertThat(applicationService.isInterviewVisibleToOwner(application, posting)).isFalse();
+
+		setDocResult(application, DocResult.PASS);
+		assertThat(applicationService.isInterviewVisibleToOwner(application, posting)).isFalse();
+
+		setTimetableConfirmedAt(posting, LocalDateTime.now());
+		assertThat(applicationService.isInterviewVisibleToOwner(application, posting)).isTrue();
+	}
+
+	private static void setDocResult(Application application, DocResult docResult) {
+		setField(application, "docResult", docResult);
+	}
+
+	private static void setPostingStatus(Posting posting, PostingStatus status) {
+		setField(posting, "status", status);
+	}
+
+	private static void setTimetableConfirmedAt(Posting posting, LocalDateTime timetableConfirmedAt) {
+		setField(posting, "timetableConfirmedAt", timetableConfirmedAt);
+	}
+
+	// 상태 전환 메서드가 DB 조건부 UPDATE로만 일어나거나 중간 단계를 건너뛸 수 없어, 순수 로직 테스트에서는 필드를 직접 바꿈
+	private static void setField(Object target, String fieldName, Object value) {
+		try {
+			Field field = target.getClass().getDeclaredField(fieldName);
+			field.setAccessible(true);
+			field.set(target, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	private Posting recruitingPostingWithPosition() {
