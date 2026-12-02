@@ -298,6 +298,11 @@ public class OrganizationGraphqlController {
 		return fileKey == null ? organization.getProofFileUrl() : fileService.presignGet(fileKey);
 	}
 
+	@BatchMapping(typeName = "Organization", field = "proofFileKey")
+	public Map<Organization, String> proofFileKey(List<Organization> organizations, Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getProofFileKey);
+	}
+
 	// 미승인 사유도 소속 운영진에게만 보이고 그 외에는 null
 	@BatchMapping(typeName = "Organization")
 	public Map<Organization, String> rejectReason(List<Organization> organizations, Principal principal) {

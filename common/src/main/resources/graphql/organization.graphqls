@@ -89,6 +89,8 @@ type Organization {
     proofLink: String
     "심사 증빙 파일. 조회마다 새로 발급되는 GET presigned URL. 소속 운영진에게만 보이고 그 외에는 null"
     proofFileUrl: String
+    "심사 증빙 파일 키. 소속 운영진에게만 보이고 그 외에는 null. 재등록 때 파일을 바꾸지 않으면 ResubmitOrganizationInput.proofFileKey에 그대로 다시 보냄. URL로만 저장된 예전 데이터는 null"
+    proofFileKey: String
     reviewStatus: ReviewStatus!
     "미승인 사유. REJECTED일 때만 값이 있고 소속 운영진에게만 보인다. 그 외에는 null"
     rejectReason: String
