@@ -251,7 +251,7 @@ input TeamInput {
 extend type Query {
     "단체 상세, 로그인 없이 조회 가능. 없거나 심사 승인 전인데 소속 운영진이 아니면 ORG_404"
     organization(id: ID!): Organization! @public
-    "키워드 자동완성, 심사 승인된 단체 키워드 중 접두 일치 상위 10개 (많이 쓰인 순). 빈 접두어거나 20자를 넘으면 빈 목록"
+    "키워드 자동완성, 승인된 단체의 접두 일치 키워드(많이 쓰인 순)를 먼저 반환하고 사람인 전체 직무 키워드로 보완. 직무 키워드는 대소문자 무시 접두 검색, 사전순. 중복 제거 후 최대 10개, 빈 접두어거나 20자를 넘으면 빈 목록"
     keywordSuggestions(prefix: String!): [String!]!
     "운영진 관리 표. 그 단체 운영진만 조회 가능 (아니면 COMMON_403), 없으면 ORG_404. 내보내진 운영진은 빼고 대표자 먼저, 그 뒤 합류일 오름차순"
     members(organizationId: ID!): [Member!]!

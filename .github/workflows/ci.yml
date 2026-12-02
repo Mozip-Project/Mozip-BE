@@ -27,6 +27,9 @@ jobs:
       - name: Test ArgoCD recovery checks
         run: python3 -B -m unittest discover -s k8s/argocd/tests -v
 
+      - name: Test job keyword crawler
+        run: python3 -B -m unittest discover -s tools/saramin-keywords -v
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

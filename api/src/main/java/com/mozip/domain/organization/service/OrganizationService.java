@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -73,6 +74,7 @@ public class OrganizationService {
 	private final ApplicationEventPublisher eventPublisher;
 	private final OrganizationEmailVerificationService emailVerificationService;
 	private final FileService fileService;
+	private final JobKeywordCatalog jobKeywordCatalog;
 
 	@Transactional
 	public Organization updateLogo(Long organizationId, String fileKey, Long requesterId) {
@@ -208,14 +210,19 @@ public class OrganizationService {
 		return organization;
 	}
 
-	// 심사 승인된 단체 키워드 중 접두 일치 상위 10개 (많이 쓰인 순, 같으면 사전순)
+	// 승인된 단체의 인기 키워드를 우선하고 남은 후보를 직무 코드표의 접두 일치 키워드로 채움
 	public List<String> getKeywordSuggestions(String prefix) {
 		String trimmed = prefix == null ? "" : prefix.strip();
 		if (trimmed.isEmpty() || trimmed.length() > KEYWORD_MAX_LENGTH) {
 			return List.of();
 		}
-		return keywordRepository.findKeywordsByPrefix(escapeLike(trimmed) + "%", ReviewStatus.APPROVED,
-			PageRequest.of(0, KEYWORD_SUGGESTION_LIMIT));
+		LinkedHashMap<String, String> suggestions = new LinkedHashMap<>();
+		keywordRepository.findKeywordsByPrefix(escapeLike(trimmed) + "%", ReviewStatus.APPROVED,
+			PageRequest.of(0, KEYWORD_SUGGESTION_LIMIT))
+			.forEach(keyword -> suggestions.putIfAbsent(keyword.toLowerCase(Locale.ROOT), keyword));
+		jobKeywordCatalog.suggest(trimmed, KEYWORD_SUGGESTION_LIMIT)
+			.forEach(keyword -> suggestions.putIfAbsent(keyword.toLowerCase(Locale.ROOT), keyword));
+		return suggestions.values().stream().limit(KEYWORD_SUGGESTION_LIMIT).toList();
 	}
 
 	public Organization getOrganization(Long organizationId) {
