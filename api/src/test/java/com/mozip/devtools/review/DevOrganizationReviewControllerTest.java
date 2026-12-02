@@ -22,9 +22,11 @@ import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.global.common.ReviewStatus;
+import com.mozip.global.security.AdminOnlyTestController;
 
-@SpringBootTest(properties = "auth.bypass.enabled=true")
-@Import(TestcontainersConfiguration.class)
+// AuthBypassIntegrationTest와 설정을 똑같이 맞춰 스프링 컨텍스트를 새로 띄우지 않고 재사용
+@SpringBootTest(properties = {"auth.bypass.enabled=true", "auth.cors.allowed-origins=https://allowed.test"})
+@Import({TestcontainersConfiguration.class, AdminOnlyTestController.class})
 @AutoConfigureMockMvc
 class DevOrganizationReviewControllerTest {
 
