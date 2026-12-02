@@ -26,7 +26,7 @@ patches:
 images:
 - name: ghcr.io/mozip-project/mozip-api
   newName: ghcr.io/mozip-project/mozip-api
-  newTag: 91c43e8cd73b0292bac0545b9ec339d67e732d5b
+  newTag: c76e1c41a4d6e687055028cc9adcf5ee91e9fb7a
 - name: ghcr.io/mozip-project/mozip-worker
   newName: ghcr.io/mozip-project/mozip-worker
-  newTag: 91c43e8cd73b0292bac0545b9ec339d67e732d5b
+  newTag: c76e1c41a4d6e687055028cc9adcf5ee91e9fb7a
