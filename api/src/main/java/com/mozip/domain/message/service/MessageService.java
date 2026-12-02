@@ -252,9 +252,16 @@ public class MessageService {
 			.toList();
 		userRepository.findAllById(applications.stream().map(a -> a.getUser().getId()).distinct().toList());
 
+		// 같은 지원자가 같은 공고의 다른 포지션에 지원서를 여러 장 냈어도 공지는 한 통만 보냄(#168).
+		// 대표 지원서는 id가 가장 작은 것으로 고정해 항상 같은 지원서가 뽑히게 함
+		List<Application> distinctByUser = applications.stream()
+			.collect(Collectors.toMap(application -> application.getUser().getId(), Function.identity(),
+				(a1, a2) -> a1.getId() < a2.getId() ? a1 : a2))
+			.values().stream().toList();
+
 		EmailWarningChecker checker = new EmailWarningChecker(
 			schoolRepository.findAll().stream().map(School::getEmailDomain).toList());
-		return applications.stream()
+		return distinctByUser.stream()
 			.sorted(Comparator.comparing((Application a) -> a.getUser().getName()).thenComparing(Application::getId))
 			.map(application -> {
 				String email = normalizeEmail(application.getUser().getContactEmail());
