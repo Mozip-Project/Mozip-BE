@@ -73,6 +73,17 @@ mozip:
     # 공용 초대 링크 주소 앞부분 (프론트 주소)
     base-url: ${INVITE_BASE_URL:https://mo-zip.com/invite/}
 
+devtools:
+  # 개발 서버 회원가입 테스트용 고정 인증번호. 켜면 phone-prefix로 시작하는 번호, email-domain으로 끝나는 메일은
+  # 실제 발송 없이 code로 바로 인증됨 (그 외 번호/메일은 지금처럼 실제 발송)
+  test-verification:
+    enabled: false
+    code: "000000"
+    phone-prefix: ""
+    email-domain: ""
+    # 켤 수 있는 프로필 (그 외에서 켜면 앱 시작 실패, prod 추가 금지)
+    allowed-profiles: local, dev
+
 management:
   endpoints:
     web:
@@ -83,6 +94,10 @@ logging:
   pattern:
     # 모든 로그 줄에 traceId 출력 (TraceIdFilter가 MDC에 넣은 값)
     correlation: "[%X{traceId:-}] "
+  level:
+    # 포트로 HTTP가 아닌 바이트(TLS 핸드셰이크 등)가 들어와 요청 줄을 못 읽을 때 Tomcat이 남기는 로그. 인터넷에 열린
+    # 포트라면 스캐너가 보내는 정상적인 잡음이라 애플리케이션에는 영향 없음. WARN으로만 남김
+    org.apache.coyote.http11: warn
 
 ---
 # 배포 환경은 로그를 한 줄 JSON으로 출력 (Loki에서 traceId, operationName, errorCodes로 검색). local은 위 패턴 그대로

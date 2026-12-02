@@ -19,6 +19,8 @@ public final class SeedFixtures {
 	// 개발용 단체는 메일 인증 없이 만들도록 SeedRunner가 인증 완료 표시를 먼저 남김
 	public static final String ORGANIZATION_EMAIL = "seed-organization@mozip.dev";
 	public static final String SCHOOL_NAME = "개발용 대학교";
+	// 프론트가 개발 서버에서 이 도메인의 메일로 학교 인증을 테스트함 (devtools.test-verification.email-domain과 맞춤)
+	public static final String SCHOOL_EMAIL_DOMAIN = "test.mozip.dev";
 	public static final String POSTING_TITLE = "개발용 모집 공고";
 
 	public static final String DEVELOPER_POSITION_NAME = "개발";
