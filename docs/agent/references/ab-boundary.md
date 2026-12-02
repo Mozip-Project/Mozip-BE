@@ -122,7 +122,7 @@
   - A 소유 코드에서 바꾼 것: `ApplicationService.submit`은 공고를 공유 잠금으로, `PostingService.advanceStatus`는 행 잠금으로 읽음.
     단계 전환이나 서류 결과 확정 도중에 제출이 끼어들지 않게 하려는 것. 제출끼리는 서로 안 막음
   - `isDocResultConfirmed`가 실제 값을 보게 되면서 DOC_RESULT_NOTICE로 넘어가는 A 테스트 3곳에 확정 시각을 채우는 줄을 넣음
-  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 배정은 아직 쓰는 곳이 없어서 안 봄
+  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 지정은 #136에서 저장과 알림만 만들었고 완료 기준은 아직 안 바꿈
   - 서류 결과 지정과 확정은 공고가 DOC_REVIEW일 때만 됨. 취합 조회와 평가 저장은 공고 상태를 안 봄 (모집 중에도 평가 저장 가능)
   - 평가 저장, 결과 지정, 확정, 단계 전환은 모두 같은 공고 행을 잠그고 시작함
 - #109(최종 결과 지정, 확정)에서 정한 것. A 확인 필요
@@ -136,3 +136,7 @@
   - 면접 평가는 그 지원자가 배정된 면접 칸의 면접관만 저장할 수 있음. 취합도 그 면접관의 저장된(SAVED) 평가만 셈
   - `posting.interviewQuestions`는 그 단체 운영진에게만 채워지고 나머지는 빈 목록
   - 면접 질문은 게시한 공고에서만 저장함. 임시저장 공고의 `replacePositions`가 포지션을 지우고 다시 만들면 FK `on delete set null`로 포지션 질문이 공통 질문이 되기 때문
+- #136(서류 평가자 지정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `PostingService.delete`에서 그 공고의 서류 평가자를 먼저 지움(`ReviewerRepository` 주입)
+  - `fk_reviewers_position_id`를 `on delete cascade`로 바꿈(`136_reviewer.sql`). DRAFT로 되돌린 공고의 `replacePositions`가 포지션을 지울 때 그 포지션 지정도 같이 지워짐
+  - 평가자 지정은 게시한 공고에서 서류 결과 확정 전까지만 됨. 새로 지정된 운영진에게 `EVALUATION_REQUEST` 알림을 보내고 링크는 비워 둠
