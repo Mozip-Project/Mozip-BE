@@ -24,6 +24,7 @@ import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.organization.service.OrganizationService;
+import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
@@ -44,6 +45,7 @@ import lombok.extern.slf4j.Slf4j;
 
 // 인증 우회 중 앱 시작 시 개발용 OPERATOR를 대표자로 하는 개발용 단체를 만듦 (이미 있으면 재사용)
 // 그 단체에 모집 중 공고 1개와 제출된 지원서 10개도 같이 넣어 서류 평가 화면을 바로 볼 수 있게 함
+// 모집 마감 뒤 흐름(서류 결과 확정, 면접 배정)을 보도록 서류 평가 단계로 넘긴 면접 공고도 1개 더 넣음
 // TODO(A 이용권): 이용권 모델이 들어오면 개발용 단체에 무제한 이용권을 같이 넣어야 ORG_402에 막히지 않음
 @Slf4j
 @Component
@@ -80,7 +82,11 @@ public class SeedRunner implements ApplicationRunner {
 			.orElseGet(() -> createSeedOrganization(operatorId));
 		log.warn("개발용 단체 준비: organizationId={}, representativeUserId={}", organization.getId(), operatorId);
 
-		seedPostingWithApplications(operatorId, organization);
+		// 모집 기간 판정(ApplicationService)이 서울 시각 기준이라 같은 기준으로 맞춤
+		LocalDateTime now = LocalDateTime.now(LocalDateTimeScalar.ZONE);
+		seedPostingWithApplications(operatorId, organization, now, SeedFixtures.postingBasicInput(now), false);
+		seedPostingWithApplications(operatorId, organization, now, SeedFixtures.interviewPostingBasicInput(now),
+			true);
 	}
 
 	// 단체 생성은 인증을 마친 메일만 받으므로 개발용 메일에 인증 완료 표시를 남기고 만듦
@@ -90,19 +96,18 @@ public class SeedRunner implements ApplicationRunner {
 	}
 
 	// 같은 제목의 공고가 단체에 이미 있으면 아무것도 만들지 않음. 재기동해도 공고와 지원서가 쌓이지 않음
-	private void seedPostingWithApplications(Long operatorId, Organization organization) {
+	// 지원서는 모집 중에만 제출되므로 게시하고 제출까지 마친 뒤 서류 평가 단계로 넘김
+	private void seedPostingWithApplications(Long operatorId, Organization organization, LocalDateTime now,
+		PostingDraftInput basicInput, boolean moveToDocReview) {
 		boolean alreadySeeded = postingRepository
 			.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(organization, List.of(PostingStatus.values()))
 			.stream()
-			.anyMatch(posting -> SeedFixtures.POSTING_TITLE.equals(posting.getTitle()));
+			.anyMatch(posting -> basicInput.title().equals(posting.getTitle()));
 		if (alreadySeeded) {
 			return;
 		}
 
-		// 모집 기간 판정(ApplicationService)이 서울 시각 기준이라 같은 기준으로 맞춤
-		LocalDateTime now = LocalDateTime.now(LocalDateTimeScalar.ZONE);
-		Posting posting = postingService.saveDraft(operatorId, organization.getId(), null,
-			SeedFixtures.postingBasicInput(now));
+		Posting posting = postingService.saveDraft(operatorId, organization.getId(), null, basicInput);
 		List<Position> positions = positionRepository.findAllByPostingOrderBySortOrder(posting);
 		Position developer = positions.get(0);
 		postingService.saveDraft(operatorId, organization.getId(), posting.getId(),
@@ -115,11 +120,15 @@ public class SeedRunner implements ApplicationRunner {
 			User applicant = findOrCreateApplicant(i, school);
 			Position position = positions.get(i % positions.size());
 			Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-				new ApplicationInput(position.getId(), answers(questions, position, applicant), null, null, null,
-					null));
+				new ApplicationInput(position.getId(), answers(questions, position, applicant),
+					posting.isHasInterview() ? SeedFixtures.availableTimes(now, i) : null, null, null, null));
 			applicationService.submit(applicant.getId(), application.getId());
 		}
-		log.warn("개발용 공고 준비: postingId={}, applications={}", posting.getId(), SeedFixtures.APPLICANT_NAMES.size());
+		if (moveToDocReview) {
+			postingService.advanceStatus(operatorId, posting.getId(), PostingStatus.DOC_REVIEW);
+		}
+		log.warn("개발용 공고 준비: postingId={}, title={}, status={}, applications={}", posting.getId(),
+			posting.getTitle(), posting.getStatus(), SeedFixtures.APPLICANT_NAMES.size());
 	}
 
 	private School findOrCreateSchool() {
