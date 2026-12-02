@@ -139,15 +139,15 @@ class OrganizationReviewServiceTest {
 	}
 
 	@Test
-	@DisplayName("fileKey가 없고 예전 URL만 있으면 그 값을 그대로 돌려주고 새로 서명하지 않는다")
-	void getProofFileUrlFallsBackToLegacyUrl() {
+	@DisplayName("fileKey가 없고 예전 URL만 있어도 더는 그 값을 읽지 않고 null을 돌려준다")
+	void getProofFileUrlNoLongerFallsBackToLegacyUrl() {
 		Long id = organizationRepository.save(Organization.create("레거시 증빙 단체", OrganizationType.CLUB, null,
 			OrganizationScope.UNION, null, false, null, null)).getId();
 		jdbcTemplate.update("update organizations set proof_file_url = ? where id = ?",
 			"https://example.com/legacy.pdf", id);
 		entityManager.clear();
 
-		assertThat(reviewService.getProofFileUrl(id)).isEqualTo("https://example.com/legacy.pdf");
+		assertThat(reviewService.getProofFileUrl(id)).isNull();
 		verify(fileService, never()).presignGet(any());
 	}
 

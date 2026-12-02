@@ -47,12 +47,13 @@ public class OrganizationReviewService {
 			.getReviewStatus();
 	}
 
-	// 증빙 파일 보기 버튼을 누를 때마다 새로 발급. fileKey가 없으면(예전 데이터) 저장된 URL을 그대로, 증빙이 없으면 null
+	// 증빙 파일 보기 버튼을 누를 때마다 새로 발급. fileKey가 없으면 null(레거시 proofFileUrl은 서명 없이 저장된 그대로라
+	// 언제 만료될지 알 수 없어 더는 읽지 않음)
 	public String getProofFileUrl(Long organizationId) {
 		Organization organization = organizationRepository.findById(organizationId)
 			.orElseThrow(() -> notFound(organizationId));
 		String fileKey = organization.getProofFileKey();
-		return fileKey == null ? organization.getProofFileUrl() : fileService.presignGet(fileKey);
+		return fileKey == null ? null : fileService.presignGet(fileKey);
 	}
 
 	// 단체 행을 잠근 뒤 상태를 확인해 동시에 두 번 눌러도 먼저 잠근 쪽만 처리

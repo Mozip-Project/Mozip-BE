@@ -774,6 +774,53 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("proofFileKey가 없으면 레거시 proof_file_url이 DB에 있어도 proofFileUrl은 null이다 (만료 가능성이 있어 더는 읽지 않음)")
+	void proofFileUrlNeverFallsBackToLegacyColumn() {
+		User user = saveUser();
+		String organizationId = createOrganization(asUser(user));
+		approve(organizationId);
+		jdbcTemplate.update("update organizations set proof_file_url = ? where id = ?",
+			"https://legacy.example/old-proof.pdf", Long.valueOf(organizationId));
+
+		asUser(user).document("query($id: ID!) { organization(id: $id) { proofFileUrl } }")
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileUrl").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("재등록하면 DB에 남아있던 레거시 proof_file_url도 같이 정리된다")
+	void resubmitClearsLegacyProofFileUrlColumn() {
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+		String organizationId = createOrganization(asUser);
+		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
+		organization.reject("증빙 자료가 확인되지 않습니다.");
+		organizationRepository.save(organization);
+		jdbcTemplate.update("update organizations set proof_file_url = ? where id = ?",
+			"https://legacy.example/old-proof.pdf", Long.valueOf(organizationId));
+
+		String resubmit = """
+			mutation($id: ID!, $input: ResubmitOrganizationInput!) {
+				resubmitOrganization(id: $id, input: $input) { reviewStatus }
+			}
+			""";
+		Map<String, Object> input = Map.of("name", organization.getName(), "type", "CLUB", "scope", "UNION",
+			"email", organization.getEmail());
+
+		asUser.document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors().verify()
+			.path("resubmitOrganization.reviewStatus").entity(String.class).isEqualTo("PENDING");
+
+		String proofFileUrlColumn = jdbcTemplate.queryForObject(
+			"select proof_file_url from organizations where id = ?", String.class, Long.valueOf(organizationId));
+		assertThat(proofFileUrlColumn).isNull();
+	}
+
+	@Test
 	@DisplayName("다른 purpose로 발급받은 fileKey로 등록하면 COMMON_400이다")
 	void createOrganizationRejectsProofFileKeyWithWrongPrefix() {
 		asUser(saveUser()).document(CREATE)

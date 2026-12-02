@@ -143,6 +143,8 @@ public class Organization extends BaseEntity {
 		this.email = email;
 		this.proofLink = proofLink;
 		this.proofFileKey = proofFileKey;
+		// 재등록부터는 레거시 URL 경로를 쓰지 않음. 안 그러면 proofFileKey를 지워도 예전 값이 되살아남
+		this.proofFileUrl = null;
 		this.reviewStatus = ReviewStatus.PENDING;
 		this.rejectReason = null;
 		this.approvalNoticeSeenAt = null;
