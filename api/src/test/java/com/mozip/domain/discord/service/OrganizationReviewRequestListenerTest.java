@@ -113,10 +113,10 @@ class OrganizationReviewRequestListenerTest {
 		List<Map<String, Object>> buttons = (List<Map<String, Object>>)row.get("components");
 		assertThat(buttons).extracting(button -> button.get("label"), button -> button.get("custom_id"))
 			.containsExactly(
-				tuple("승인", "org-review:approve:" + organization.getId()),
-				tuple("미승인", "org-review:reject:" + organization.getId()));
+				tuple("승인", "org-review:local:approve:" + organization.getId()),
+				tuple("미승인", "org-review:local:reject:" + organization.getId()));
 		assertThat(payload.getValue().get("allowed_mentions")).isEqualTo(Map.of("parse", List.of()));
-		assertThat(payload.getValue().get("content")).isEqualTo("**단체 등록 심사 요청**");
+		assertThat(payload.getValue().get("content")).isEqualTo("**[LOCAL] 단체 등록 심사 요청**");
 	}
 
 	@Test
@@ -142,9 +142,9 @@ class OrganizationReviewRequestListenerTest {
 		List<Map<String, Object>> buttons = (List<Map<String, Object>>)row.get("components");
 		assertThat(buttons).extracting(button -> button.get("label"), button -> button.get("custom_id"))
 			.containsExactly(
-				tuple("승인", "org-review:approve:" + organization.getId()),
-				tuple("미승인", "org-review:reject:" + organization.getId()),
-				tuple("증빙 파일 보기", "org-review:view-proof:" + organization.getId()));
+				tuple("승인", "org-review:local:approve:" + organization.getId()),
+				tuple("미승인", "org-review:local:reject:" + organization.getId()),
+				tuple("증빙 파일 보기", "org-review:local:view-proof:" + organization.getId()));
 	}
 
 	@Test
@@ -163,7 +163,7 @@ class OrganizationReviewRequestListenerTest {
 
 		ArgumentCaptor<Map<String, Object>> payload = ArgumentCaptor.forClass(Map.class);
 		verify(discordClient).createMessage(eq("review-channel"), payload.capture());
-		assertThat(payload.getValue().get("content")).isEqualTo("**단체 재등록 심사 요청**");
+		assertThat(payload.getValue().get("content")).isEqualTo("**[LOCAL] 단체 재등록 심사 요청**");
 		Map<String, Object> embed = ((List<Map<String, Object>>)payload.getValue().get("embeds")).getFirst();
 		List<Map<String, Object>> fields = (List<Map<String, Object>>)embed.get("fields");
 		assertThat(fields).extracting(field -> field.get("name"), field -> field.get("value"))

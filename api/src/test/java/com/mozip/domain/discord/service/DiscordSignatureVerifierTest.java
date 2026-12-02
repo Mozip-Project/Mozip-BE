@@ -69,7 +69,7 @@ class DiscordSignatureVerifierTest {
 
 	private static DiscordSignatureVerifier verifierOf(String publicKeyHex) {
 		return new DiscordSignatureVerifier(
-			new DiscordProperties(false, null, publicKeyHex, null, List.of(), List.of(), "https://discord.test"));
+			new DiscordProperties(false, null, publicKeyHex, null, List.of(), List.of(), "https://discord.test", "local"));
 	}
 
 }

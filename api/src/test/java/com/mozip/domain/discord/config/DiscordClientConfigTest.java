@@ -39,7 +39,7 @@ class DiscordClientConfigTest {
 	@DisplayName("허용된 역할이나 사용자 id가 하나라도 맞으면 심사할 수 있고, 목록이 비면 아무도 못 한다")
 	void reviewer() {
 		DiscordProperties properties = new DiscordProperties(true, "token", null, "channel",
-			List.of(" 111 ", "222"), List.of("999", ""), "https://discord.test");
+			List.of(" 111 ", "222"), List.of("999", ""), "https://discord.test", "local");
 
 		assertThat(properties.isReviewer("1", List.of("222", "333"))).isTrue();
 		assertThat(properties.isReviewer("999", List.of())).isTrue();
@@ -52,7 +52,7 @@ class DiscordClientConfigTest {
 	}
 
 	private static DiscordProperties properties(boolean enabled, String botToken, String channelId) {
-		return new DiscordProperties(enabled, botToken, null, channelId, List.of(), List.of(), "https://discord.test");
+		return new DiscordProperties(enabled, botToken, null, channelId, List.of(), List.of(), "https://discord.test", "local");
 	}
 
 }

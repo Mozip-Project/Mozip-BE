@@ -1,6 +1,7 @@
 package com.mozip.domain.discord.config;
 
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -16,8 +17,15 @@ public record DiscordProperties(
 	String reviewChannelId,
 	@DefaultValue List<String> allowedRoleIds,
 	@DefaultValue List<String> allowedUserIds,
-	@DefaultValue("https://discord.com/api/v10") String apiBaseUrl
+	@DefaultValue("https://discord.com/api/v10") String apiBaseUrl,
+	// dev와 운영이 같은 봇과 채널을 쓰므로 메시지 접두어와 버튼 custom_id로 환경을 구분
+	@DefaultValue("local") String environment
 ) {
+
+	// 메시지 맨 앞에 붙는 환경 표시 (예: "[DEV] ")
+	public String messagePrefix() {
+		return "[" + environment.toUpperCase(Locale.ROOT) + "] ";
+	}
 
 	// 켜져 있고 봇 토큰과 채널 id가 있어야 실제로 디스코드에 보냄
 	public boolean canSend() {

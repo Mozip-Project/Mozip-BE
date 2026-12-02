@@ -67,6 +67,8 @@ discord:
   # 승인/미승인 버튼을 누를 수 있는 디스코드 역할 id, 사용자 id (콤마로 여러 개, 둘 다 비면 아무도 못 누름)
   allowed-role-ids: ${DISCORD_ALLOWED_ROLE_IDS:}
   allowed-user-ids: ${DISCORD_ALLOWED_USER_IDS:}
+  # 메시지 접두어([DEV] 등)와 버튼 custom_id에 넣는 환경 이름. 봇과 채널을 dev, 운영이 같이 써서 구분용
+  environment: ${DISCORD_ENVIRONMENT:local}
 
 mozip:
   invite:

@@ -23,7 +23,8 @@ public class OrganizationReviewRequestListener {
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
 	public void onReviewRequested(OrganizationReviewRequestedEvent event) {
 		try {
-			discordClient.createMessage(properties.reviewChannelId(), DiscordReviewMessages.reviewRequest(event));
+			discordClient.createMessage(properties.reviewChannelId(), DiscordReviewMessages.reviewRequest(event,
+				properties.environment(), properties.messagePrefix()));
 		} catch (RuntimeException e) {
 			log.error("단체 심사 요청 디스코드 발송 실패: organizationId={}", event.organizationId(), e);
 		}
