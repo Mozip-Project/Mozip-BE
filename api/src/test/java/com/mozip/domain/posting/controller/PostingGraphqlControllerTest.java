@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +37,9 @@ import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
 import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
+import com.mozip.domain.posting.dto.QuestionOptionsInput;
 import com.mozip.domain.posting.entity.AssignRule;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.repository.PositionRepository;
@@ -43,6 +47,7 @@ import com.mozip.domain.posting.service.PostingService;
 import com.mozip.domain.user.entity.Authority;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.config.graphql.LocalDateTimeScalar;
 import com.mozip.global.security.cookie.AuthCookieManager;
 import com.mozip.global.security.jwt.JwtProvider;
 
@@ -342,13 +347,98 @@ class PostingGraphqlControllerTest {
 			.path("posting.interviewTimeRanges[0].closedSlots").entityList(String.class).isEqualTo(List.of());
 	}
 
+	@Test
+	@DisplayName("posting 조회는 발표 예정일과 FILE_LINK 문항의 acceptFile/acceptLink/fileTypes를 그대로 돌려준다")
+	void postingReturnsResultScheduleAndFileLinkOptions() {
+		User operator = saveOperator();
+		Organization organization = saveOrganization(operator);
+		// DB 컬럼이 timestamp(6)이라 나노초까지 있는 LocalDateTime.now()는 저장 후 비교 시 어긋나므로 초 단위로 맞춤
+		LocalDateTime recruitEndAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).plusDays(7);
+		LocalDateTime docResultScheduledAt = recruitEndAt.plusDays(3);
+		LocalDateTime finalResultScheduledAt = recruitEndAt.plusDays(10);
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			new PostingDraftInput("발표 예정일 테스트", "본문", ArgumentValue.ofNullable("2026-2"),
+				ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
+				null, null, LocalDateTime.now(), recruitEndAt, null,
+				null, null,
+				null, null, null, null, null, null, null,
+				null, null, null, docResultScheduledAt, finalResultScheduledAt));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "포트폴리오", null, true, null,
+				new QuestionOptionsInput(null, null, null, 5, true, true, List.of(FileType.PDF, FileType.IMAGE)),
+				0))));
+		postingService.publish(operator.getId(), posting.getId());
+
+		graphQlTester.document("""
+			query($id: ID!) {
+				posting(id: $id) {
+					docResultScheduledAt
+					finalResultScheduledAt
+					questions { options { acceptFile acceptLink fileTypes } }
+				}
+			}
+			""")
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.docResultScheduledAt").entity(String.class).isEqualTo(formatDateTime(docResultScheduledAt))
+			.path("posting.finalResultScheduledAt").entity(String.class)
+			.isEqualTo(formatDateTime(finalResultScheduledAt))
+			.path("posting.questions[0].options.acceptFile").entity(Boolean.class).isEqualTo(true)
+			.path("posting.questions[0].options.acceptLink").entity(Boolean.class).isEqualTo(true)
+			.path("posting.questions[0].options.fileTypes").entityList(String.class)
+			.isEqualTo(List.of("PDF", "IMAGE"));
+	}
+
+	@Test
+	@DisplayName("최종 결과 발표 예정일 없이 게시하면 COMMON_400이 아니라 POSTING_400과 fieldErrors로 응답한다")
+	void publishPostingFailsWithFieldErrorsWhenFinalResultScheduledAtMissing() {
+		User operator = saveOperator();
+		Organization organization = saveOrganization(operator);
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			new PostingDraftInput("발표 예정일 누락 테스트", "본문", ArgumentValue.ofNullable("2026-2"),
+				ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
+				null, null, LocalDateTime.now(), recruitEndAt, null,
+				null, null,
+				null, null, null, null, null, null, null,
+				null, null, null, null, null));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+
+		asUser(operator).document("""
+			mutation($id: ID!) {
+				publishPosting(id: $id) { id }
+			}
+			""")
+			.variable("id", posting.getId())
+			.execute()
+			.errors()
+			.satisfy(errors -> {
+				assertThat(errors.getFirst().getExtensions()).containsEntry("code", "POSTING_400");
+				assertThat(errors.getFirst().getExtensions().get("fieldErrors"))
+					.asInstanceOf(InstanceOfAssertFactories.LIST)
+					.extracting("message")
+					.contains("최종 결과 발표 예정일을 입력해주세요.");
+			});
+	}
+
+	private String formatDateTime(LocalDateTime value) {
+		return value.atZone(LocalDateTimeScalar.ZONE).toOffsetDateTime().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+	}
+
 	private PostingDraftInput basicInput(String title) {
 		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"),
 			ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -356,7 +446,7 @@ class PostingGraphqlControllerTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -364,7 +454,7 @@ class PostingGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions, null);
+			true, questions, null, null, null);
 	}
 
 	private PostingDraftInput withInterview(Boolean hasInterview,
@@ -375,7 +465,7 @@ class PostingGraphqlControllerTest {
 			null, null,
 			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
 			maxParallelInterviews, interviewTimeRanges,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 }

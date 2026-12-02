@@ -485,7 +485,8 @@ class InterviewGraphqlControllerTest {
 				true, null,
 				true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
 				List.of(new InterviewTimeRangeInput(null, date, LocalTime.of(10, 0), LocalTime.of(11, 0), List.of())),
-				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null));
+				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null,
+				LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14)));
 		postingService.publish(operator.getId(), posting.getId());
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 

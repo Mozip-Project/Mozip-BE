@@ -72,9 +72,14 @@ type Posting {
     "지원 접수 시작, 게시 후 이 시각 전까지는 공고만 보이고 지원 불가"
     recruitStartAt: DateTime
     recruitEndAt: DateTime
-    "서류 결과 / 면접 일정 안내일"
+    "서류 평가 단계로 실제 넘어간 시각 (advanceStatus가 채움). 지원자에게 안내하는 예정일은 docResultScheduledAt"
     docResultAt: DateTime
+    "최종 결과 단계로 실제 넘어간 시각 (advanceStatus가 채움). 지원자에게 안내하는 예정일은 finalResultScheduledAt"
     finalResultAt: DateTime
+    "서류 결과 발표 예정일(안내용). 면접 공고는 게시 시 필수"
+    docResultScheduledAt: DateTime
+    "최종 결과 발표 예정일(안내용). 게시 시 필수"
+    finalResultScheduledAt: DateTime
     "서류 평가 결과 확정 시각, null = 확정 전"
     docResultConfirmedAt: DateTime
     "면접 평가 결과 확정 시각, null = 확정 전"
@@ -151,6 +156,20 @@ type QuestionOptions {
     maxRows: Int
     "FILE_LINK 최대 개수"
     maxFiles: Int
+    "FILE_LINK 파일 업로드 받기"
+    acceptFile: Boolean
+    "FILE_LINK URL 링크 받기"
+    acceptLink: Boolean
+    "FILE_LINK 허용 파일 형식"
+    fileTypes: [FileType!]
+}
+
+"FILE_LINK 문항이 파일로 받을 수 있는 형식"
+enum FileType {
+    PDF
+    IMAGE
+    PPT
+    MP4
 }
 
 "면접 질문"
@@ -285,6 +304,12 @@ input QuestionOptionsInput {
     maxRows: Int
     "1 이상"
     maxFiles: Int
+    "FILE_LINK 파일 업로드 받기. acceptFile/acceptLink 중 하나는 true여야 함"
+    acceptFile: Boolean
+    "FILE_LINK URL 링크 받기"
+    acceptLink: Boolean
+    "acceptFile이 true면 1개 이상 필요"
+    fileTypes: [FileType!]
 }
 
 input QuestionInput {
@@ -339,6 +364,10 @@ input PostingDraftInput {
     activityEndedOn: Date
     recruitStartAt: DateTime
     recruitEndAt: DateTime
+    "서류 결과 발표 예정일(안내용). 생략/null = 기존 값 유지 (recruitStartAt/recruitEndAt과 같은 방식, 지울 수는 없음)"
+    docResultScheduledAt: DateTime
+    "최종 결과 발표 예정일(안내용). 생략/null = 기존 값 유지"
+    finalResultScheduledAt: DateTime
     "최대 5장"
     images: [PostingImageInput!]
 
