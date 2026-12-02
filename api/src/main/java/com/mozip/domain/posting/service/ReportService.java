@@ -1,6 +1,7 @@
 package com.mozip.domain.posting.service;
 
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ public class ReportService {
 	private final ReportRepository reportRepository;
 	private final PostingRepository postingRepository;
 	private final UserRepository userRepository;
+	private final ApplicationEventPublisher eventPublisher;
 
 	@Transactional
 	public boolean report(Long userId, Long postingId, ReportReason reason, String detail) {
@@ -35,8 +37,9 @@ public class ReportService {
 		if (reportRepository.existsByUserAndPosting(user, posting)) {
 			throw new BusinessException(ReportErrorCode.CONFLICT).addContext("postingId", postingId);
 		}
+		Report report;
 		try {
-			reportRepository.save(Report.create(user, posting, reason, detail));
+			report = reportRepository.save(Report.create(user, posting, reason, detail));
 		} catch (DataIntegrityViolationException e) {
 			// 동시에 같은 (user, posting)로 신고가 들어와 uk_reports_user_id_posting_id를 어긴 경우
 			if (e.getCause() instanceof ConstraintViolationException cause
@@ -45,6 +48,9 @@ public class ReportService {
 			}
 			throw e;
 		}
+		eventPublisher.publishEvent(new PostingReportedEvent(report.getId(), posting.getId(), posting.getTitle(),
+			posting.getOrganization().getId(), posting.getOrganization().getName(), userId, reason, detail,
+			report.getCreatedAt()));
 		return true;
 	}
 
