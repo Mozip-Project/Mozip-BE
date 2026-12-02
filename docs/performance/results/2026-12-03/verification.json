@@ -1,0 +1,82 @@
+{
+  "tests": [
+    {
+      "module": "api",
+      "tests": 864,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "common",
+      "tests": 70,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    {
+      "module": "worker",
+      "tests": 22,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  ],
+  "coverage": [
+    {
+      "class": "com/mozip/domain/posting/service/PostingService",
+      "BRANCH": {
+        "covered": 252,
+        "missed": 40
+      },
+      "LINE": {
+        "covered": 377,
+        "missed": 9
+      }
+    },
+    {
+      "class": "com/mozip/domain/application/service/ApplicationService",
+      "BRANCH": {
+        "covered": 198,
+        "missed": 26
+      },
+      "LINE": {
+        "covered": 237,
+        "missed": 19
+      }
+    },
+    {
+      "class": "com/mozip/domain/evaluation/service/DocEvaluationSummaryService",
+      "BRANCH": {
+        "covered": 58,
+        "missed": 3
+      },
+      "LINE": {
+        "covered": 143,
+        "missed": 1
+      }
+    },
+    {
+      "class": "com/mozip/domain/evaluation/service/DocEvaluationService",
+      "BRANCH": {
+        "covered": 75,
+        "missed": 1
+      },
+      "LINE": {
+        "covered": 158,
+        "missed": 3
+      }
+    },
+    {
+      "class": "com/mozip/domain/auth/service/AuthService",
+      "BRANCH": {
+        "covered": 26,
+        "missed": 6
+      },
+      "LINE": {
+        "covered": 80,
+        "missed": 6
+      }
+    }
+  ]
+}

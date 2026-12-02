@@ -14,9 +14,12 @@ kubectl apply -f storage.yaml
 kubectl -n monitoring get secret grafana-admin grafana-discord >/dev/null
 
 kubectl -n monitoring create configmap mozip-monitoring-dashboard \
-  --from-file=dashboard.json --dry-run=client -o yaml | kubectl apply -f -
+  --from-file=dashboard.json --from-file=performance-dashboard.json --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n monitoring create configmap mozip-monitoring-alerts \
   --from-file=rules.yaml=alerts.yaml --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl apply -f prometheus.yaml
+kubectl -n monitoring rollout status deployment/mozip-prometheus --timeout=180s
 
 helm upgrade --install loki loki --repo "$COMMUNITY_REPO" \
   --version "$LOKI_VERSION" -n monitoring -f loki-values.yaml --wait --timeout 5m

@@ -1,0 +1,157 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mozip-prometheus
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mozip-metrics-reader
+  namespace: mozip
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mozip-metrics-reader
+  namespace: mozip
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: mozip-metrics-reader}
+subjects:
+  - {kind: ServiceAccount, name: mozip-prometheus, namespace: monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mozip-metrics-reader
+  namespace: mozip-dev
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mozip-metrics-reader
+  namespace: mozip-dev
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: mozip-metrics-reader}
+subjects:
+  - {kind: ServiceAccount, name: mozip-prometheus, namespace: monitoring}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mozip-prometheus
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    scrape_configs:
+      - job_name: mozip
+        metrics_path: /actuator/prometheus
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [mozip, mozip-dev]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            regex: mozip-(api|worker)
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            regex: metrics
+            action: keep
+          - source_labels: [__meta_kubernetes_pod_phase]
+            regex: Running
+            action: keep
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            target_label: app
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: monitoring-prometheus
+  labels: {monitoring-volume: prometheus}
+spec:
+  capacity: {storage: 5Gi}
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: monitoring-local
+  local: {path: /var/lib/mozip-monitoring/prometheus}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [k8s-worker]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: monitoring-local
+  resources:
+    requests: {storage: 5Gi}
+  selector:
+    matchLabels: {monitoring-volume: prometheus}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mozip-prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mozip-prometheus}
+  template:
+    metadata:
+      labels: {app: mozip-prometheus}
+    spec:
+      serviceAccountName: mozip-prometheus
+      securityContext: {runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=7d
+            - --storage.tsdb.retention.size=4GB
+          ports: [{name: http, containerPort: 9090}]
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: http}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: data, mountPath: /prometheus}
+      volumes:
+        - name: config
+          configMap: {name: mozip-prometheus}
+        - name: data
+          persistentVolumeClaim: {claimName: prometheus}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mozip-prometheus
+  namespace: monitoring
+spec:
+  selector: {app: mozip-prometheus}
+  ports: [{name: http, port: 9090, targetPort: http}]

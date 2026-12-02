@@ -123,3 +123,6 @@ namespace, PVC, PV, Secret과 worker의 데이터 디렉터리는 그대로 둔�
 - [Loki monolithic Helm 설치](https://grafana.com/docs/loki/latest/setup/install/helm/install-monolithic/)
 - [Alloy Kubernetes 이벤트 수집](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.kubernetes_events/)
 - [Grafana 알림 파일 provisioning](https://grafana.com/docs/grafana/latest/alerting/set-up/provision-alerting-resources/file-provisioning/)
+# 성능 메트릭 추가 (#212)
+
+Prometheus 설정은 `prometheus.yaml`, Grafana 대시보드는 `performance-dashboard.json`에 있다. 기존 `install.sh`가 함께 설치한다. `/var/lib/mozip-monitoring/prometheus` 준비, 관리 포트 접근 범위, 보존/단일 노드 한계는 [적용 절차](../../../docs/operations/reliability.md)를 먼저 확인한다. [실제 부하 측정](../../../docs/performance/README.md)과 클러스터 운영 측정은 구분한다.
