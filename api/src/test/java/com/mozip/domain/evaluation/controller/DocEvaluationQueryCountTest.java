@@ -169,7 +169,7 @@ class DocEvaluationQueryCountTest {
 		applicant.verifySchool(school(index + 1));
 		beans.getBean(UserRepository.class).save(applicant);
 		Question question = beans.getBean(QuestionRepository.class).save(Question.create(posting, position,
-			QuestionType.TEXT, "질문 " + index, null, false, 500, null, null, null, null, index));
+			QuestionType.TEXT, "질문 " + index, null, false, 500, null, null, null, null, null, null, null, index));
 		beans.getBean(AnswerRepository.class).save(Answer.create(application, question, "답변 " + index));
 	}
 

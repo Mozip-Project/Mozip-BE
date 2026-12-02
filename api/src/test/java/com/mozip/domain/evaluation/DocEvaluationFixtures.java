@@ -92,7 +92,7 @@ public class DocEvaluationFixtures {
 
 	public Question question(Posting posting, int sortOrder) {
 		return questionRepository.save(Question.create(posting, null, QuestionType.TEXT, "문항 " + sortOrder, null,
-			true, 500, null, null, null, null, sortOrder));
+			true, 500, null, null, null, null, null, null, null, sortOrder));
 	}
 
 	// 제출된 지원서. 지원자 회원도 같이 만듦

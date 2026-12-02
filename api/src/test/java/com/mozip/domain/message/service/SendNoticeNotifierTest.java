@@ -204,7 +204,7 @@ class SendNoticeNotifierTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -212,7 +212,7 @@ class SendNoticeNotifierTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -220,7 +220,7 @@ class SendNoticeNotifierTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions, null);
+			true, questions, null, null, null);
 	}
 
 }

@@ -229,7 +229,7 @@ class InterviewAvailabilityServiceImplTest {
 				null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 				true, null,
 				null, null, null, null, null, null, null,
-				null, null, null));
+				null, null, null, null, null));
 		if (hasInterview) {
 			postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 				new PostingDraftInput(null, null, null, null, null, null, null, null,
@@ -237,14 +237,15 @@ class InterviewAvailabilityServiceImplTest {
 					null, null,
 					true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
 					List.of(new InterviewTimeRangeInput(null, DATE, LocalTime.of(10, 0), LocalTime.of(11, 0), List.of())),
-					null, null, null));
+					null, null, null, null, null));
 		}
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			new PostingDraftInput(null, null, null, null, null, null, null, null,
 				null, null, null, null, null,
 				null, null,
 				null, null, null, null, null, null, null,
-				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null));
+				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null,
+				LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14)));
 		postingService.publish(operator.getId(), posting.getId());
 		return posting;
 	}

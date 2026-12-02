@@ -14,6 +14,8 @@ public enum ApplicationInputReason {
 	// FILE_LINK가 아닌 문항에 attachments를 보냄
 	ATTACHMENT_NOT_ALLOWED_FOR_QUESTION_TYPE,
 	// LINK인데 http/https가 아니거나, FILE인데 presigned로 올린 경로가 아님
-	INVALID_ATTACHMENT_URL
+	INVALID_ATTACHMENT_URL,
+	// LINK인데 문항이 acceptLink를 안 받거나, FILE인데 문항이 acceptFile을 안 받거나 확장자가 fileTypes에 없음
+	ATTACHMENT_TYPE_NOT_ALLOWED
 
 }

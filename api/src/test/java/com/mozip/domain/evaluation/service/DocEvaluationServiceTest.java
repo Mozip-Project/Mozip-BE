@@ -489,7 +489,7 @@ class DocEvaluationServiceTest {
 	@DisplayName("필수 파일 문항에 첨부가 있어도 문항 점수 없이 평가를 저장할 수 있다")
 	void doesNotRequireScoresForFileAnswers() {
 		Question fileQuestion = questionRepository.save(Question.create(posting, null, QuestionType.FILE_LINK,
-			"포트폴리오", null, true, null, null, null, null, 1, 3));
+			"포트폴리오", null, true, null, null, null, null, 1, null, true, null, 3));
 		Application application = submitApplication("김지원", posting, backend, List.of(
 			new AnswerInput(fileQuestion.getId(), "포트폴리오 설명",
 				List.of(new AttachmentInput(AttachmentType.LINK, "https://example.com/portfolio", null)))));
@@ -506,7 +506,7 @@ class DocEvaluationServiceTest {
 	@DisplayName("선택 문항의 복수 선택과 표 답변이 빈 배열이면 점수를 요구하지 않는다")
 	void doesNotRequireScoresForEmptyArrays(QuestionType type) {
 		Question question = questionRepository.save(Question.create(posting, null, type, "선택 문항", null,
-			false, null, List.of("선택지"), List.of("열"), 3, null, 3));
+			false, null, List.of("선택지"), List.of("열"), 3, null, null, null, null, 3));
 		Application application = submitApplication("김지원", posting, backend,
 			List.of(new AnswerInput(question.getId(), "[ \n ]", null)));
 
@@ -522,7 +522,7 @@ class DocEvaluationServiceTest {
 	@DisplayName("선택 문항도 실제 선택이나 표 답변이 있으면 점수가 있어야 평가를 저장할 수 있다")
 	void requiresScoresForAnsweredChoicesAndTables(QuestionType type) {
 		Question question = questionRepository.save(Question.create(posting, null, type, "선택 문항", null,
-			false, null, List.of("선택지"), List.of("열"), 3, null, 3));
+			false, null, List.of("선택지"), List.of("열"), 3, null, null, null, null, 3));
 		String content = switch (type) {
 			case SINGLE_CHOICE -> "선택지";
 			case MULTI_CHOICE -> "[\"선택지\"]";
@@ -776,7 +776,7 @@ class DocEvaluationServiceTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -784,7 +784,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -792,7 +792,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(boolean docScorePerQuestion, List<QuestionInput> questions) {
@@ -800,7 +800,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			docScorePerQuestion, questions, null);
+			docScorePerQuestion, questions, null, null, null);
 	}
 
 }

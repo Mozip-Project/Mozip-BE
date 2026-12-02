@@ -39,6 +39,7 @@ import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
 import com.mozip.domain.posting.dto.QuestionOptionsInput;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
 import com.mozip.domain.posting.entity.QuestionType;
@@ -168,7 +169,7 @@ class ApplicationGraphqlControllerTest {
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "첨부", null, false, null,
-				new QuestionOptionsInput(null, null, null, 5), 0))));
+				new QuestionOptionsInput(null, null, null, 5, true, true, List.of(FileType.PDF)), 0))));
 		postingService.publish(operator.getId(), posting.getId());
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 		String tooLongUrl = "https://" + "a".repeat(500);
@@ -203,7 +204,7 @@ class ApplicationGraphqlControllerTest {
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "첨부", null, false, null,
-				new QuestionOptionsInput(null, null, null, 5), 0))));
+				new QuestionOptionsInput(null, null, null, 5, true, true, List.of(FileType.PDF)), 0))));
 		postingService.publish(operator.getId(), posting.getId());
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 
@@ -227,6 +228,79 @@ class ApplicationGraphqlControllerTest {
 			.path("application.answers[0].attachments[0].fileKey").entity(String.class).isEqualTo(fileKey)
 			.path("application.answers[0].attachments[1].type").entity(String.class).isEqualTo("LINK")
 			.path("application.answers[0].attachments[1].fileKey").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("문항이 acceptLink가 아닌데 LINK 첨부로 saveApplicationDraft를 부르면 COMMON_400(ATTACHMENT_TYPE_NOT_ALLOWED)이다")
+	void saveApplicationDraftRejectsDisallowedAttachmentType() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		Organization organization = organizationRepository.save(
+			Organization.create("첨부 형식 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("첨부 형식 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "첨부", null, false, null,
+				new QuestionOptionsInput(null, null, null, 5, true, false, List.of(FileType.PDF)), 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		asUser(applicant).document("""
+			mutation($postingId: ID!, $input: ApplicationInput!) {
+				saveApplicationDraft(postingId: $postingId, input: $input) { id }
+			}
+			""")
+			.variable("postingId", posting.getId())
+			.variable("input", Map.of(
+				"answers", List.of(Map.of(
+					"questionId", questionId,
+					"attachments", List.of(Map.of("type", "LINK", "url", "https://a.com"))))))
+			.execute()
+			.errors()
+			.satisfy(errors -> {
+				assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400");
+				assertThat(errors.getFirst().getExtensions()).containsEntry("reason", "ATTACHMENT_TYPE_NOT_ALLOWED");
+			});
+	}
+
+	@Test
+	@DisplayName("제출된 지원서의 profileSnapshot에 email(contactEmail)이 담긴다")
+	void applicationProfileSnapshotIncludesEmail() {
+		User operator = saveUser("운영진");
+		User applicant = saveUser("지원자");
+		applicant.updateProfile(applicant.getName(), applicant.getProfileImageUrl(), applicant.getDepartment(),
+			applicant.getGrade(), "applicant@test.com");
+		userRepository.save(applicant);
+		School school = schoolRepository.save(
+			School.create("프로필 메일 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
+		jdbcTemplate.update("update users set school_id = ? where id = ?", school.getId(), applicant.getId());
+		Organization organization = organizationRepository.save(
+			Organization.create("프로필 메일 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(organization, operator, null, MemberRole.REPRESENTATIVE));
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("프로필 메일 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+		applicationService.submit(applicant.getId(), application.getId());
+
+		asUser(applicant).document("""
+			query($id: ID!) { application(id: $id) { profileSnapshot } }
+			""")
+			.variable("id", application.getId())
+			.execute()
+			.path("application.profileSnapshot.email").entity(String.class).isEqualTo("applicant@test.com");
 	}
 
 	@Test
@@ -311,7 +385,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withProfilePhotoRequired(boolean profilePhotoRequired) {
@@ -319,7 +393,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null, profilePhotoRequired);
+			null, null, profilePhotoRequired, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -327,7 +401,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -335,7 +409,7 @@ class ApplicationGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions, null);
+			true, questions, null, null, null);
 	}
 
 	private User saveUser(String name) {

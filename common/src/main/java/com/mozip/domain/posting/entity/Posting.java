@@ -98,9 +98,16 @@ public class Posting extends BaseEntity {
 
 	private LocalDateTime recruitEndAt;
 
+	// 단계가 실제로 넘어간 시각(advanceStatus가 채움). 지원자에게 미리 보여줄 예정일은 docResultScheduledAt/
+	// finalResultScheduledAt이 따로 있음
 	private LocalDateTime docResultAt;
 
 	private LocalDateTime finalResultAt;
+
+	// 공고 작성자가 입력하는 발표 예정일(안내용). 실제 단계 전환은 이 값과 무관하게 advanceStatus로 따로 함
+	private LocalDateTime docResultScheduledAt;
+
+	private LocalDateTime finalResultScheduledAt;
 
 	// 서류 결과를 확정한 시각, null = 미확정. PostingRepository.confirmDocResult(조건부 UPDATE)가 채움
 	private LocalDateTime docResultConfirmedAt;
@@ -179,6 +186,13 @@ public class Posting extends BaseEntity {
 	// 나머지 1단계 필드를 다시 채워 넣지 않아도 되게 함
 	public void changeProfilePhotoRequired(boolean profilePhotoRequired) {
 		this.profilePhotoRequired = profilePhotoRequired;
+	}
+
+	// 1단계: 발표 예정일. updateBasicStep과 별도 메서드로 둬서 이 필드만 바꾸는 호출이 나머지 1단계 필드를
+	// 다시 채워 넣지 않아도 되게 함(changeProfilePhotoRequired와 같은 이유)
+	public void changeResultSchedule(LocalDateTime docResultScheduledAt, LocalDateTime finalResultScheduledAt) {
+		this.docResultScheduledAt = docResultScheduledAt;
+		this.finalResultScheduledAt = finalResultScheduledAt;
 	}
 
 	// 2단계: 포지션 (Position 목록 자체는 리포지토리에서 통째로 교체)
