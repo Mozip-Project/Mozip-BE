@@ -13,8 +13,8 @@ data:
   # 이 버킷에 접근하는 IAM 사용자(secret의 AWS_ACCESS_KEY_ID)에 s3:PutObject, s3:GetObject 권한 필요
   S3_BUCKET: "mozip-prod-assets"
   AWS_REGION: "ap-northeast-2"
-  # worker에서만 씀. SES 준비(샌드박스 해제, 도메인 identity) 끝나면 "ses"로 바꿔야 실제 발송됨
-  MAIL_PROVIDER: "logging"
+  # 실행 중인 SES 설정을 명시한다. 공급자는 ConfigMap, 자격 증명은 Secret에서 관리
+  MAIL_PROVIDER: "ses"
   MAIL_SENDER_ADDRESS: "noreply@mo-zip.com"
   MAIL_SENDER_NAME: "모집"
   # worker에서만 씀. SOLAPI API 자격 증명과 발신번호는 mozip-secret에서 주입

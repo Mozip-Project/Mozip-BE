@@ -227,6 +227,52 @@ class AuthBypassIntegrationTest {
 			.andExpect(jsonPath("$.data.authority").value("USER"));
 	}
 
+	@Test
+	@DisplayName("NONE을 지정하면 토큰 없는 REST와 GraphQL 요청은 로그인 필요로 거절한다")
+	void noMockRequiresAuthentication() throws Exception {
+		mockMvc.perform(get(AdminOnlyTestController.ME_PATH)
+				.header(MockAuthenticationFilter.MOCK_ROLE_HEADER, " none "))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("COMMON_401"));
+		mockMvc.perform(post("/graphql").contentType(MediaType.APPLICATION_JSON)
+				.header(MockAuthenticationFilter.MOCK_ROLE_HEADER, "NONE")
+				.content("{\"query\":\"{ me { id } }\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.errors[0].extensions.code").value("COMMON_401"));
+	}
+
+	@Test
+	@DisplayName("잘못된 JWT는 ADMIN 목 역할을 지정해도 REST와 GraphQL에서 AUTH_003으로 거절한다")
+	void invalidTokenCannotFallBackToMockUser() throws Exception {
+		Cookie cookie = new Cookie(AuthCookieManager.ACCESS_TOKEN_COOKIE, "invalid-token");
+		mockMvc.perform(get(AdminOnlyTestController.ME_PATH).cookie(cookie)
+				.header(MockAuthenticationFilter.MOCK_ROLE_HEADER, "ADMIN"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("AUTH_003"));
+		mockMvc.perform(post("/graphql").cookie(cookie).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"query\":\"{ me { id } }\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.errors[0].extensions.code").value("AUTH_003"));
+	}
+
+	@Test
+	@DisplayName("NONE으로 목 인증을 꺼도 유효한 JWT의 실제 사용자는 유지된다")
+	void noMockKeepsValidToken() throws Exception {
+		Cookie cookie = new Cookie(AuthCookieManager.ACCESS_TOKEN_COOKIE,
+			jwtProvider.createAccessToken(999L, Authority.USER));
+		mockMvc.perform(get(AdminOnlyTestController.ME_PATH).cookie(cookie)
+				.header(MockAuthenticationFilter.MOCK_ROLE_HEADER, "NONE"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.data.userId").value(999));
+	}
+
+	@Test
+	@DisplayName("NONE으로 목 인증을 꺼도 공개 API는 로그인 없이 호출할 수 있다")
+	void noMockKeepsPublicEndpointAccessible() throws Exception {
+		mockMvc.perform(get("/api/health").header(MockAuthenticationFilter.MOCK_ROLE_HEADER, "NONE"))
+			.andExpect(status().isOk());
+	}
+
 	private List<Posting> seedPostings() {
 		return seedPostings(SeedFixtures.POSTING_TITLE);
 	}
