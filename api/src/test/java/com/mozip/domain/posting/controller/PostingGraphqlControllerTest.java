@@ -27,10 +27,13 @@ import com.mozip.TestcontainersConfiguration;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
+import com.mozip.domain.organization.entity.OrganizationField;
+import com.mozip.domain.organization.entity.OrganizationFieldTag;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
@@ -79,6 +82,9 @@ class PostingGraphqlControllerTest {
 
 	@Autowired
 	private PositionRepository positionRepository;
+
+	@Autowired
+	private OrganizationFieldTagRepository organizationFieldTagRepository;
 
 	@Autowired
 	private JwtProvider jwtProvider;
@@ -277,6 +283,51 @@ class PostingGraphqlControllerTest {
 			.path("postings.items[0].thumbnailUrl").valueIsNull()
 			.path("postings.items[0].scrapCount").entity(Integer.class).isEqualTo(0)
 			.path("postings.items[0].scrapped").entity(Boolean.class).isEqualTo(false);
+	}
+
+	@Test
+	@DisplayName("postings는 filter의 scopes, fields가 GraphQL enum 값으로도 정상 적용된다")
+	void postingsFiltersByScopesAndFieldsAsGraphqlEnums() {
+		User operator = saveOperator();
+		Organization matching = organizationRepository.save(
+			Organization.create("필터 일치 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.UNION, null, true, null, null));
+		memberRepository.save(Member.create(matching, operator, null, MemberRole.REPRESENTATIVE));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(matching, OrganizationField.IT_DEV));
+		Organization notMatching = organizationRepository.save(
+			Organization.create("필터 불일치 단체 " + ThreadLocalRandom.current().nextInt(1_000_000), OrganizationType.CLUB,
+				null, OrganizationScope.CAMPUS, null, true, null, null));
+		memberRepository.save(Member.create(notMatching, operator, null, MemberRole.REPRESENTATIVE));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(notMatching, OrganizationField.IT_DEV));
+
+		Posting matchingPosting = postingService.saveDraft(operator.getId(), matching.getId(), null,
+			basicInput("필터 일치 공고"));
+		postingService.saveDraft(operator.getId(), matching.getId(), matchingPosting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), matching.getId(), matchingPosting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), matchingPosting.getId());
+
+		Posting notMatchingPosting = postingService.saveDraft(operator.getId(), notMatching.getId(), null,
+			basicInput("필터 불일치 공고"));
+		postingService.saveDraft(operator.getId(), notMatching.getId(), notMatchingPosting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), notMatching.getId(), notMatchingPosting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), notMatchingPosting.getId());
+
+		graphQlTester.document("""
+			query($filter: PostingFilter) {
+				postings(filter: $filter) {
+					items { id title }
+					totalCount
+				}
+			}
+			""")
+			.variable("filter", Map.of("scopes", List.of("UNION"), "fields", List.of("IT_DEV")))
+			.execute()
+			.path("postings.items[0].title").entity(String.class).isEqualTo("필터 일치 공고")
+			.path("postings.totalCount").entity(Integer.class).isEqualTo(1);
 	}
 
 	@Test

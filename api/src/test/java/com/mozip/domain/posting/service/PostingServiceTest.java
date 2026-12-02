@@ -24,10 +24,13 @@ import com.mozip.domain.organization.entity.CouncilLevel;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
+import com.mozip.domain.organization.entity.OrganizationField;
+import com.mozip.domain.organization.entity.OrganizationFieldTag;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
@@ -88,6 +91,9 @@ class PostingServiceTest {
 
 	@Autowired
 	private OrganizationRepository organizationRepository;
+
+	@Autowired
+	private OrganizationFieldTagRepository organizationFieldTagRepository;
 
 	@Autowired
 	private MemberRepository memberRepository;
@@ -773,7 +779,7 @@ class PostingServiceTest {
 		// DRAFT는 안 보여야 함
 		postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("아직 비공개"));
 
-		PostingFilter filter = new PostingFilter("백엔드", null, null, null, null);
+		PostingFilter filter = new PostingFilter("백엔드", null, null, null, null, null, null);
 		PostingPage page = postingService.findList(filter, PostingSort.LATEST, 0, 10, null);
 
 		assertThat(page.items()).extracting(PostingCard::title).containsExactly("백엔드 모집");
@@ -840,14 +846,131 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(),
 			publishablePosting(councilElsewhere, "타교 학생회 모집", LocalDateTime.now().plusDays(7)).getId());
 
-		PostingPage bySchool = postingService.findList(new PostingFilter(null, schoolA.getId(), null, null, null),
+		PostingPage bySchool = postingService.findList(
+			new PostingFilter(null, schoolA.getId(), null, null, null, null, null),
 			PostingSort.LATEST, 0, 10, null);
 		assertThat(bySchool.items()).extracting(PostingCard::title).containsExactly("A동아리 모집");
 
 		PostingPage byType = postingService.findList(
-			new PostingFilter(null, null, List.of(OrganizationType.STUDENT_COUNCIL), null, null), PostingSort.LATEST,
-			0, 10, null);
+			new PostingFilter(null, null, null, List.of(OrganizationType.STUDENT_COUNCIL), null, null, null),
+			PostingSort.LATEST, 0, 10, null);
 		assertThat(byType.items()).extracting(PostingCard::title).containsExactly("타교 학생회 모집");
+	}
+
+	@Test
+	@DisplayName("postings는 scopes 필터가 적용된 결과만 반환하고, 여러 값은 OR로 묶인다")
+	void listsPostingsFilteredByScopes() {
+		School schoolA = schoolRepository.save(School.create("범위 테스트 대학 " + System.nanoTime(), null));
+		Organization campusOrg = organizationRepository.save(
+			Organization.create("교내 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, schoolA, true, null,
+				null));
+		Organization unionOrg = organizationRepository.save(
+			Organization.create("연합 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true, null,
+				null));
+		memberRepository.save(Member.create(campusOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(unionOrg, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(campusOrg, "교내 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(unionOrg, "연합 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage campusOnly = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.CAMPUS), null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(campusOnly.items()).extracting(PostingCard::title).containsExactly("교내 모집");
+
+		PostingPage unionOnly = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.UNION), null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(unionOnly.items()).extracting(PostingCard::title).containsExactly("연합 모집");
+
+		PostingPage both = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.CAMPUS, OrganizationScope.UNION), null, null,
+				null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(both.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("교내 모집", "연합 모집");
+
+		PostingPage none = postingService.findList(new PostingFilter(null, null, null, null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(none.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("교내 모집", "연합 모집");
+	}
+
+	@Test
+	@DisplayName("postings는 fields 필터가 적용된 결과만 반환하고, 분야가 여러 개인 단체는 한 번만, 분야가 없는 단체는 제외된다")
+	void listsPostingsFilteredByFields() {
+		Organization itOrg = organizationRepository.save(
+			Organization.create("IT 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(itOrg, OrganizationField.IT_DEV));
+		Organization multiFieldOrg = organizationRepository.save(
+			Organization.create("복수 분야 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(multiFieldOrg, OrganizationField.IT_DEV));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(multiFieldOrg, OrganizationField.DESIGN_MEDIA));
+		Organization noFieldOrg = organizationRepository.save(
+			Organization.create("분야 없는 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		memberRepository.save(Member.create(itOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(multiFieldOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(noFieldOrg, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(itOrg, "IT 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(multiFieldOrg, "복수 분야 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(noFieldOrg, "분야 없는 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage itOnly = postingService.findList(
+			new PostingFilter(null, null, null, null, List.of(OrganizationField.IT_DEV), null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(itOnly.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("IT 단체 모집", "복수 분야 단체 모집");
+		assertThat(itOnly.totalCount()).isEqualTo(2);
+
+		PostingPage multiMatch = postingService.findList(
+			new PostingFilter(null, null, null, null,
+				List.of(OrganizationField.IT_DEV, OrganizationField.DESIGN_MEDIA), null, null),
+			PostingSort.LATEST, 0, 10, null);
+		// 분야가 여러 개 겹쳐도 한 번만 나옴 (exists 서브쿼리)
+		assertThat(multiMatch.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("IT 단체 모집", "복수 분야 단체 모집");
+		assertThat(multiMatch.totalCount()).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("postings는 scopes, organizationTypes, fields를 함께 보내면 AND로, 기존 필터와도 AND로 묶인다")
+	void listsPostingsFilteredByCombinedFilters() {
+		Organization matching = organizationRepository.save(
+			Organization.create("조건 충족 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(matching, OrganizationField.IT_DEV));
+		Organization wrongScope = organizationRepository.save(
+			Organization.create("범위 다른 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(wrongScope, OrganizationField.IT_DEV));
+		Organization wrongField = organizationRepository.save(
+			Organization.create("분야 다른 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(wrongField, OrganizationField.DESIGN_MEDIA));
+		memberRepository.save(Member.create(matching, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(wrongScope, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(wrongField, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(matching, "조건 충족 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(wrongScope, "범위 다른 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(wrongField, "분야 다른 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage page = postingService.findList(
+			new PostingFilter("모집", null, List.of(OrganizationScope.CAMPUS), List.of(OrganizationType.CLUB),
+				List.of(OrganizationField.IT_DEV), null, null),
+			PostingSort.LATEST, 0, 10, null);
+
+		assertThat(page.items()).extracting(PostingCard::title).containsExactly("조건 충족 모집");
+		assertThat(page.totalCount()).isEqualTo(1);
 	}
 
 	@Test
@@ -859,7 +982,7 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(), interviewPosting.getId());
 		postingService.publish(operator.getId(), publishablePosting("면접 없는 모집").getId());
 
-		PostingPage page = postingService.findList(new PostingFilter(null, null, null, true, null),
+		PostingPage page = postingService.findList(new PostingFilter(null, null, null, null, null, true, null),
 			PostingSort.LATEST, 0, 10, null);
 
 		assertThat(page.items()).extracting(PostingCard::title).containsExactly("면접 있는 모집");
@@ -875,7 +998,7 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(),
 			publishablePosting("마감 여유", seoulNow.plusDays(10)).getId());
 
-		PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, true),
+		PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, null, null, true),
 			PostingSort.LATEST, 0, 10, null);
 		assertThat(closingSoonOnly.items()).extracting(PostingCard::title).containsExactly("마감 임박");
 
@@ -903,7 +1026,7 @@ class PostingServiceTest {
 			postingService.publish(operator.getId(), stillSoon.getId());
 
 			// 버그가 있다면 now가 UTC 기준 LocalDateTime.now()(서울보다 9시간 느림)라서 5시간 전에 마감한 공고도 범위에 걸림
-			PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, true),
+			PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, null, null, true),
 				PostingSort.LATEST, 0, 10, null);
 			assertThat(closingSoonOnly.items()).extracting(PostingCard::title).containsExactly("마감 1시간 남음");
 		} finally {

@@ -251,13 +251,16 @@ enum PostingSort {
     POPULAR
 }
 
-"모집 중 공고 목록 필터"
+"모집 중 공고 목록 필터. 같은 필터 안의 값은 OR, 필터끼리는 AND. null 또는 빈 배열이면 전체"
 input PostingFilter {
     keyword: String
     schoolId: ID
+    "공고 범위. CAMPUS = 교내, UNION = 연합"
+    scopes: [OrganizationScope!]
+    "활동 유형. CLUB = 동아리, ACADEMIC = 학회, STUDENT_COUNCIL = 학생회"
     organizationTypes: [OrganizationType!]
-    "TODO: 기준 데이터가 아직 없어 받기만 하고 적용하지 않음"
-    fields: [String!]
+    "활동 분야. 단체 분야 중 하나라도 포함되면 표시"
+    fields: [OrganizationField!]
     hasInterview: Boolean
     "마감 3일 이내"
     closingSoon: Boolean
