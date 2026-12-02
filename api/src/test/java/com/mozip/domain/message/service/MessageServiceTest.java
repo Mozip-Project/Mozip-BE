@@ -2,6 +2,7 @@ package com.mozip.domain.message.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,6 +24,12 @@ import com.mozip.domain.application.dto.AnswerInput;
 import com.mozip.domain.application.dto.ApplicationInput;
 import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.service.ApplicationService;
+import com.mozip.domain.interview.entity.Interview;
+import com.mozip.domain.interview.entity.InterviewApplicant;
+import com.mozip.domain.interview.entity.InterviewTimetableState;
+import com.mozip.domain.interview.repository.InterviewApplicantRepository;
+import com.mozip.domain.interview.repository.InterviewRepository;
+import com.mozip.domain.interview.repository.InterviewTimetableStateRepository;
 import com.mozip.domain.message.dto.EmailWarning;
 import com.mozip.domain.message.dto.Recipient;
 import com.mozip.domain.message.dto.ResultMessagePanel;
@@ -101,6 +108,15 @@ class MessageServiceTest {
 
 	@Autowired
 	private SchoolRepository schoolRepository;
+
+	@Autowired
+	private InterviewRepository interviewRepository;
+
+	@Autowired
+	private InterviewApplicantRepository interviewApplicantRepository;
+
+	@Autowired
+	private InterviewTimetableStateRepository interviewTimetableStateRepository;
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
@@ -403,6 +419,68 @@ class MessageServiceTest {
 	}
 
 	@Test
+	@DisplayName("면접 공고의 서류 결과 조회는 합격 기본 문구에 면접 일시와 장소가 들어가고 합격자마다 배정된 면접이 나온다")
+	void getsInterviewInfoForInterviewPosting() {
+		Application assigned = submitApplication("가배정", "PASS", "assigned@gmail.com");
+		Application unassigned = submitApplication("나미배정", "PASS", "unassigned@gmail.com");
+		submitApplication("불합격자", "FAIL", "fail@gmail.com");
+		enableInterview();
+		confirmDocResult();
+		Interview interview = saveInterview("학생회관 301호");
+		interviewApplicantRepository.save(InterviewApplicant.create(interview, entityManager.find(Application.class,
+			assigned.getId())));
+
+		ResultMessages result = messageService.getResultMessages(operatorId, postingId, TYPE);
+
+		assertThat(result.pass().template().body()).contains("{면접 일시}", "{면접 장소}");
+		assertThat(result.pass().recipients())
+			.extracting(recipient -> recipient.application().getId(),
+				recipient -> recipient.interview() == null ? null : recipient.interview().getId())
+			.containsExactly(tuple(assigned.getId(), interview.getId()),
+				tuple(unassigned.getId(), null));
+		assertThat(result.fail().template().body()).doesNotContain("{면접 일시}");
+		assertThat(result.fail().recipients()).extracting(Recipient::interview).containsOnlyNulls();
+	}
+
+	@Test
+	@DisplayName("면접 공고는 서류 합격 안내를 보내려면 타임테이블 확정, 수정 중 아님, 모든 면접 장소 입력이 필요하다")
+	void requiresTimetableReadyToSendInterviewPass() {
+		Application pass = submitApplication("합격자", "PASS", "pass@gmail.com");
+		submitApplication("불합격자", "FAIL", "fail@gmail.com");
+		enableInterview();
+		confirmDocResult();
+		Interview interview = saveInterview(null);
+		interviewApplicantRepository.save(InterviewApplicant.create(interview, entityManager.find(Application.class,
+			pass.getId())));
+		Message passMessage = messageService.save(operatorId, postingId, TYPE, MessageTarget.PASS, "제목", "본문");
+		Message failMessage = messageService.save(operatorId, postingId, TYPE, MessageTarget.FAIL, "제목", "본문");
+
+		assertBusinessException(() -> messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.PASS)),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.TIMETABLE_NOT_CONFIRMED);
+		// 불합격 안내에는 면접 정보가 없어서 타임테이블과 상관없이 보낼 수 있음
+		messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.FAIL));
+		assertThat(statusOf(failMessage)).isEqualTo(MessageStatus.SENDING);
+
+		entityManager.flush();
+		jdbcTemplate.update("update postings set timetable_confirmed_at = now() where id = ?", postingId);
+		entityManager.clear();
+		InterviewTimetableState state = interviewTimetableStateRepository.save(
+			InterviewTimetableState.create(entityManager.find(Posting.class, postingId), 1));
+		state.startEditing(LocalDateTime.now());
+		assertBusinessException(() -> messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.PASS)),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.TIMETABLE_EDITING);
+
+		state.finishEditing();
+		assertBusinessException(() -> messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.PASS)),
+			MessageErrorCode.NOT_SENDABLE, MessageSendReason.INTERVIEW_LOCATION_MISSING);
+		assertThat(statusOf(passMessage)).isEqualTo(MessageStatus.DRAFT);
+
+		entityManager.find(Interview.class, interview.getId()).changeLocation("학생회관 301호");
+		messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.PASS));
+		assertThat(statusOf(passMessage)).isEqualTo(MessageStatus.SENDING);
+	}
+
+	@Test
 	@DisplayName("공지는 운영진이 아니면 COMMON_403이고 없는 공고는 POSTING_404다")
 	void sendNoticeRejectsNonOperator() {
 		submitApplication("지원자", "PENDING", "a@gmail.com");
@@ -551,6 +629,21 @@ class MessageServiceTest {
 				assertThat(((BusinessException)e).getErrorCode()).isEqualTo(errorCode);
 				assertThat(((BusinessException)e).getReason()).isEqualTo(reason == null ? null : reason.name());
 			});
+	}
+
+	// 면접 공고는 제출 때 면접 가능 시간이 필요해서 지원서를 낸 뒤에 켬
+	private void enableInterview() {
+		entityManager.flush();
+		jdbcTemplate.update("update postings set has_interview = true where id = ?", postingId);
+		entityManager.clear();
+	}
+
+	private Interview saveInterview(String location) {
+		LocalDateTime startAt = LocalDateTime.of(2026, 10, 21, 13, 0);
+		Interview interview = interviewRepository.save(
+			Interview.create(entityManager.find(Posting.class, postingId), startAt, startAt.plusMinutes(20), 1));
+		interview.changeLocation(location);
+		return interview;
 	}
 
 	private void confirmDocResult() {

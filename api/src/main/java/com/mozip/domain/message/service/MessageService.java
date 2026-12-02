@@ -19,6 +19,12 @@ import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.entity.ApplicationStatus;
 import com.mozip.domain.application.entity.DocResult;
 import com.mozip.domain.application.repository.ApplicationRepository;
+import com.mozip.domain.interview.entity.Interview;
+import com.mozip.domain.interview.entity.InterviewApplicant;
+import com.mozip.domain.interview.entity.InterviewTimetableState;
+import com.mozip.domain.interview.repository.InterviewApplicantRepository;
+import com.mozip.domain.interview.repository.InterviewRepository;
+import com.mozip.domain.interview.repository.InterviewTimetableStateRepository;
 import com.mozip.domain.message.dto.EmailCheck;
 import com.mozip.domain.message.dto.Recipient;
 import com.mozip.domain.message.dto.ResultMessagePanel;
@@ -66,6 +72,9 @@ public class MessageService {
 	private final PositionRepository positionRepository;
 	private final UserRepository userRepository;
 	private final SchoolRepository schoolRepository;
+	private final InterviewRepository interviewRepository;
+	private final InterviewApplicantRepository interviewApplicantRepository;
+	private final InterviewTimetableStateRepository interviewTimetableStateRepository;
 	private final OrganizationAccessChecker organizationAccessChecker;
 	private final MessageNotifier messageNotifier;
 	private final MessageMailQueue messageMailQueue;
@@ -111,6 +120,9 @@ public class MessageService {
 		// 대상 전부를 먼저 검사함. 한 대상이라도 조건을 못 채우면 아무 것도 바꾸지 않고 끝냄
 		for (MessageTarget target : targets) {
 			requireSendable(posting, target, messages.get(target), candidates.get(target));
+		}
+		if (targets.contains(MessageTarget.PASS) && needsInterviewInfo(posting, type)) {
+			requireInterviewInfoReady(posting);
 		}
 
 		User sender = userRepository.getReferenceById(userId);
@@ -187,27 +199,36 @@ public class MessageService {
 			.stream()
 			.collect(Collectors.groupingBy(delivery -> delivery.getMessage().getId(),
 				Collectors.toMap(delivery -> delivery.getApplication().getId(), Function.identity())));
+		Map<Long, Interview> interviewByApplicationId = needsInterviewInfo(posting, type)
+			? findInterviewByApplicationId(posting) : Map.of();
 		Map<MessageTarget, ResultMessagePanel> panels = new EnumMap<>(MessageTarget.class);
 		for (MessageTarget target : RESULT_TARGETS) {
 			Message message = messages.get(target);
 			Map<Long, MessageDelivery> deliveryByApplicationId = message == null ? Map.of()
 				: deliveries.getOrDefault(message.getId(), Map.of());
+			// 면접 정보는 합격자 안내에만 씀
+			Map<Long, Interview> interviews = target == MessageTarget.PASS ? interviewByApplicationId : Map.of();
 			panels.put(target, buildPanel(posting, type, target, message, candidates.get(target),
-				deliveryByApplicationId));
+				deliveryByApplicationId, interviews));
 		}
 		return new ResultMessages(posting, panels.get(MessageTarget.PASS), panels.get(MessageTarget.FAIL));
 	}
 
 	private ResultMessagePanel buildPanel(Posting posting, MessageType type, MessageTarget target, Message message,
-		List<Candidate> candidates, Map<Long, MessageDelivery> deliveryByApplicationId) {
+		List<Candidate> candidates, Map<Long, MessageDelivery> deliveryByApplicationId,
+		Map<Long, Interview> interviewByApplicationId) {
 		List<Recipient> recipients = candidates.stream()
-			.map(candidate -> new Recipient(candidate.application(), candidate.email(), candidate.check().warning(),
-				candidate.check().suggestedDomain(), deliveryByApplicationId.get(candidate.application().getId())))
+			.map(candidate -> {
+				Long applicationId = candidate.application().getId();
+				return new Recipient(candidate.application(), candidate.email(), candidate.check().warning(),
+					candidate.check().suggestedDomain(), deliveryByApplicationId.get(applicationId),
+					interviewByApplicationId.get(applicationId));
+			})
 			.toList();
 		int delivered = countByStatus(deliveryByApplicationId, MessageDeliveryStatus.SUCCESS);
 		int failed = countByStatus(deliveryByApplicationId, MessageDeliveryStatus.FAILED);
 		return new ResultMessagePanel(target, message,
-			ResultMessageTemplates.of(type, target, posting.getOrganization().getName()),
+			ResultMessageTemplates.of(type, target, posting.getOrganization().getName(), posting.isHasInterview()),
 			candidates.size(), (int)candidates.stream().filter(Candidate::sendable).count(),
 			delivered + failed, delivered, failed, recipients);
 	}
@@ -333,6 +354,40 @@ public class MessageService {
 		}
 		if (candidates.stream().noneMatch(Candidate::sendable)) {
 			throw notSendable(MessageSendReason.NO_SENDABLE_RECIPIENTS, posting, target);
+		}
+	}
+
+	// 면접 공고의 서류 결과 안내만 면접 일시와 장소를 씀
+	private static boolean needsInterviewInfo(Posting posting, MessageType type) {
+		return type == MessageType.DOC_RESULT && posting.isHasInterview();
+	}
+
+	// 지원서 id별 배정된 면접 칸. 한 공고에서 지원서는 한 칸에만 배정됨
+	private Map<Long, Interview> findInterviewByApplicationId(Posting posting) {
+		return interviewApplicantRepository.findAllWithInterviewByPosting(posting).stream()
+			.collect(Collectors.toMap(assignment -> assignment.getApplication().getId(),
+				InterviewApplicant::getInterview, (first, second) -> first));
+	}
+
+	// 합격 안내에 면접 일시와 장소가 들어가므로 타임테이블이 확정돼 있고 수정 중이 아니며 장소가 모두 채워져 있어야 함
+	private void requireInterviewInfoReady(Posting posting) {
+		if (posting.getTimetableConfirmedAt() == null) {
+			throw notSendable(MessageSendReason.TIMETABLE_NOT_CONFIRMED, posting, MessageTarget.PASS);
+		}
+		boolean editing = interviewTimetableStateRepository.findByPosting(posting)
+			.map(InterviewTimetableState::isEditing)
+			.orElse(false);
+		if (editing) {
+			throw notSendable(MessageSendReason.TIMETABLE_EDITING, posting, MessageTarget.PASS);
+		}
+		List<Long> missingLocationIds = interviewRepository.findAllByPostingOrderByStartAtAscTrackAscIdAsc(posting)
+			.stream()
+			.filter(interview -> interview.getLocation() == null || interview.getLocation().isBlank())
+			.map(Interview::getId)
+			.toList();
+		if (!missingLocationIds.isEmpty()) {
+			throw notSendable(MessageSendReason.INTERVIEW_LOCATION_MISSING, posting, MessageTarget.PASS)
+				.addContext("interviewIds", missingLocationIds);
 		}
 	}
 

@@ -51,7 +51,11 @@ type Message {
     type: MessageType!
     target: MessageTarget!
     subject: String!
-    "{이름} {포지션} {면접 기간} {활동 기간} {공고명} 변수는 발송 시 지원자별로 치환"
+    """
+    {이름} {포지션} {면접 기간} {면접 일시} {면접 장소} {활동 기간} {공고명} 변수는 발송 시 지원자별로 치환.
+    {면접 일시}는 그 지원자가 배정된 면접의 시작 시각(예: 10/21 (수) 13:00), {면접 장소}는 그 면접의 장소,
+    {면접 기간}은 공고 면접 가능 날짜의 처음과 끝(예: 10/21 (수) ~ 10/23 (금), 하루면 10/21 (수))
+    """
     body: String!
     "DRAFT -> SENDING -> SENT"
     status: MessageStatus!
@@ -106,7 +110,7 @@ type ResultMessagePanel {
 "서버가 주는 기본 문구"
 type MessageTemplate {
     subject: String!
-    "{이름} 변수가 들어 있음"
+    "{이름} 변수가 들어 있음. 면접 공고의 서류 합격 문구에는 {면접 일시} {면접 장소}도 들어 있음"
     body: String!
 }
 
@@ -121,6 +125,8 @@ type Recipient {
     suggestedDomain: String
     "null = 아직 보내지 않음 (발송 전이거나 이메일 경고로 빠짐)"
     delivery: MessageDelivery
+    "배정된 면접. 면접 공고의 서류 결과(DOC_RESULT) 합격자 패널에만 채움. 미리보기의 {면접 일시} {면접 장소}에 씀. 배정 전이면 null"
+    interview: Interview
 }
 
 extend type Query {
@@ -139,7 +145,7 @@ extend type Query {
 extend type Mutation {
     """
     안내 메시지 초안 저장 (운영진). (공고, type, target)마다 하나라 있으면 덮어쓰고 없으면 만듦.
-    {이름} {포지션} 변수는 치환하지 않고 그대로 저장함.
+    {이름} 같은 변수는 치환하지 않고 그대로 저장함.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
     COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT, FINAL_RESULT가 아님), INVALID_TARGET(target이 PASS/FAIL이 아님),
     SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
@@ -155,7 +161,9 @@ extend type Mutation {
     DUPLICATE_TARGET(같은 대상이 두 번), INVALID_TARGET(ALL 포함).
     MESSAGE_409 reason: RESULT_NOT_CONFIRMED(그 type의 결과 확정 전), ALREADY_SENT(그 대상이 이미 SENDING 또는 SENT).
     MESSAGE_422 reason: MESSAGE_NOT_SAVED(초안 없음), EMPTY_MESSAGE(제목 또는 본문이 빈 값),
-    NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고)
+    NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고).
+    면접 공고의 DOC_RESULT에서 PASS를 보낼 때만 TIMETABLE_NOT_CONFIRMED(타임테이블 확정 전),
+    TIMETABLE_EDITING(확정 후 수정 중), INTERVIEW_LOCATION_MISSING(장소가 빈 면접이 있음)
     """
     sendMessages(postingId: ID!, type: MessageType!, targets: [MessageTarget!]!): ResultMessages!
     """

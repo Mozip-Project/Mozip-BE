@@ -61,7 +61,7 @@ class MessageGraphqlControllerTest {
 			message { id status subject body updatedAt sentAt posting { id } sender { id } deliveries { id status email application { id } } }
 			template { subject body }
 			recipientCount sendableCount processedCount deliveredCount failedCount
-			recipients { application { id } email emailWarning suggestedDomain delivery { id status email } }
+			recipients { application { id } email emailWarning suggestedDomain delivery { id status email } interview { id startAt location } }
 		}
 		fail {
 			target
@@ -213,6 +213,8 @@ class MessageGraphqlControllerTest {
 			.isEqualTo("SUSPICIOUS_DOMAIN");
 		before.path("resultMessages.pass.recipients[1].suggestedDomain").entity(String.class).isEqualTo("gmail.com");
 		before.path("resultMessages.pass.recipients[0].emailWarning").valueIsNull();
+		// 면접 없는 공고라 배정된 면접이 없음
+		before.path("resultMessages.pass.recipients[0].interview").valueIsNull();
 		before.path("resultMessages.fail.recipients[0].application.id").entity(String.class)
 			.isEqualTo(fail.getId().toString());
 
