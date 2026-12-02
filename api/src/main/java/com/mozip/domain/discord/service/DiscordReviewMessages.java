@@ -9,7 +9,7 @@ import java.util.Optional;
 import com.mozip.domain.organization.entity.CouncilLevel;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
-import com.mozip.domain.organization.service.OrganizationCreatedEvent;
+import com.mozip.domain.organization.service.OrganizationReviewRequestedEvent;
 import com.mozip.global.common.ReviewStatus;
 
 // 단체 등록 심사 메시지 본문과 버튼 custom_id 형식 (보내는 쪽과 Interactions 처리 쪽이 같이 씀)
@@ -51,16 +51,20 @@ public final class DiscordReviewMessages {
 		}
 	}
 
-	// 심사 요청 메시지 (단체 정보 embed + 승인/미승인 버튼)
-	public static Map<String, Object> reviewRequest(OrganizationCreatedEvent event) {
+	// 심사 요청 메시지 (단체 정보 embed + 승인/미승인 버튼). 재등록이면 제목을 바꾸고 이전 미승인 사유를 같이 보여 줌
+	public static Map<String, Object> reviewRequest(OrganizationReviewRequestedEvent event) {
 		List<Map<String, Object>> fields = new ArrayList<>();
 		fields.add(field("단체 이름", event.name(), false));
 		fields.add(field("유형", typeLabel(event.type(), event.councilLevel()), true));
 		fields.add(field("범위", scopeLabel(event.scope()), true));
 		fields.add(field("학교", event.schoolName(), true));
 		fields.add(field("대표자", event.representativeName() + " (회원 id " + event.representativeUserId() + ")", false));
+		fields.add(field("단체 메일", event.email(), false));
 		fields.add(field("증빙 링크", event.proofLink(), false));
 		fields.add(field("증빙 파일", event.proofFileUrl(), false));
+		if (event.isResubmission()) {
+			fields.add(field("이전 미승인 사유", event.previousRejectReason(), false));
+		}
 
 		Map<String, Object> embed = Map.of(
 			"title", "단체 id " + event.organizationId(),
@@ -71,7 +75,7 @@ public final class DiscordReviewMessages {
 				button("승인", BUTTON_STYLE_SUCCESS, customId(ACTION_APPROVE, event.organizationId())),
 				button("미승인", BUTTON_STYLE_DANGER, customId(ACTION_REJECT, event.organizationId()))));
 		return Map.of(
-			"content", "**단체 등록 심사 요청**",
+			"content", event.isResubmission() ? "**단체 재등록 심사 요청**" : "**단체 등록 심사 요청**",
 			"embeds", List.of(embed),
 			"components", List.of(buttons),
 			// 단체 이름 등에 섞인 @everyone, 역할 멘션이 실제 알림으로 가지 않게 함

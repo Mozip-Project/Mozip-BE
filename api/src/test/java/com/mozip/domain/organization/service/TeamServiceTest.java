@@ -15,8 +15,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
-import com.mozip.domain.organization.dto.CreateOrganizationInput;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.dto.TeamInput;
 import com.mozip.domain.organization.entity.Invitation;
 import com.mozip.domain.organization.entity.Member;
@@ -29,6 +28,7 @@ import com.mozip.domain.organization.exception.MemberInputReason;
 import com.mozip.domain.organization.exception.TeamErrorCode;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.repository.PositionRepository;
@@ -51,6 +51,9 @@ class TeamServiceTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private UserRepository userRepository;
@@ -76,8 +79,8 @@ class TeamServiceTest {
 	void setUp() {
 		representative = userRepository.save(
 			User.create("01099990041", "encoded", "대표자", false, LocalDateTime.now()));
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		planning = teamRepository.save(Team.create(organization, "기획팀", 0));
 		design = teamRepository.save(Team.create(organization, "디자인팀", 1));
 	}
@@ -131,11 +134,11 @@ class TeamServiceTest {
 	@Test
 	@DisplayName("팀 없는 단체, 다른 단체 팀 id, 빈 이름, 중복 이름은 COMMON_400이고 운영진이 아니면 COMMON_403이다")
 	void rejected() {
-		Organization noTeam = organizationService.createOrganization(representative.getId(),
-			new CreateOrganizationInput("팀 없는 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true,
-				null, null));
-		Organization other = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		Organization noTeam = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.input(OrganizationTestFixtures.randomName(), OrganizationType.CLUB, null,
+				OrganizationScope.UNION, null, true));
+		Organization other = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		Team otherTeam = teamRepository.save(Team.create(other, "다른 팀", 0));
 		User outsider = userRepository.save(User.create("01099990044", "encoded", "외부인", false, LocalDateTime.now()));
 

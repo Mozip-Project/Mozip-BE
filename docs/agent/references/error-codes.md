@@ -54,6 +54,7 @@
 | `ORG_402` | 402 | `SUBSCRIPTION_REQUIRED` | 이용권 없는 단체의 유료 기능 호출 (A 이용권에서 사용, `publishPosting`에서도 사용, #65) |
 | `ORG_404` | 404 | `ORGANIZATION_NOT_FOUND` | 단체 없음. 심사 전이거나 반려된 단체를 소속이 아닌 사람이 상세 조회할 때도 같음 |
 | `ORG_409` | 409 | `CONFLICT` | `reason`으로 구분 (`OrganizationConflictReason`, #70) |
+| `ORG_429` | 429 | `TOO_MANY_REQUESTS` | `requestOrganizationEmailVerification`을 60초 안에 다시 요청 (#161) |
 
 ## 디스코드 (`DiscordErrorCode`, #70)
 
@@ -156,8 +157,8 @@
 
 | enum | 코드 | 값 |
 |---|---|---|
-| `OrganizationInputReason` | `COMMON_400` | `COUNCIL_LEVEL_REQUIRED`, `COUNCIL_LEVEL_NOT_ALLOWED`, `SCHOOL_REQUIRED`, `SCHOOL_NOT_ALLOWED`, `SCHOOL_NOT_FOUND` (#37), `FIELDS_REQUIRED`, `FIELDS_NOT_ALLOWED`, `LINK_URL_INVALID` (#38) |
-| `OrganizationConflictReason` | `ORG_409` | `ALREADY_REVIEWED`(심사 대기가 아닌 단체를 승인 또는 미승인하려 함, #70) |
+| `OrganizationInputReason` | `COMMON_400` | `COUNCIL_LEVEL_NOT_ALLOWED`, `SCHOOL_REQUIRED`, `SCHOOL_NOT_ALLOWED`, `SCHOOL_NOT_FOUND` (#37), `FIELDS_REQUIRED`, `FIELDS_NOT_ALLOWED`, `LINK_URL_INVALID` (#38), `EMAIL_INVALID`(단체 메일 형식이 아니거나 255자 초과), `EMAIL_NOT_VERIFIED`(단체 메일 인증 전이거나 인증한 지 10분이 지남) (#161). `COUNCIL_LEVEL_REQUIRED`는 학생회 세부 구분이 선택이 되면서 없앰 (#161) |
+| `OrganizationConflictReason` | `ORG_409` | `ALREADY_REVIEWED`(심사 대기가 아닌 단체를 승인 또는 미승인하려 함, #70), `NAME_DUPLICATED`(미승인되지 않은 단체가 같은 이름을 씀), `EMAIL_ALREADY_USED`(미승인되지 않은 단체가 같은 메일을 씀), `EMAIL_ALREADY_CONFIRMED`(이미 인증을 마친 메일로 다시 확인), `NOT_APPROVED`(승인 전 단체의 개설 완료 안내 확인), `NOT_REJECTED`(미승인 상태가 아닌 단체를 재등록) (#161) |
 | `MemberReason` | `MEMBER_409` | `REPRESENTATIVE` (#58), `ALREADY_MEMBER`, `ALREADY_INVITED`, `ALREADY_HANDLED` (#60), `TRANSFER_IN_PROGRESS` (#61) |
 | `MemberInputReason` | `COMMON_400` | `CONTACT_INVALID`, `NO_TEAM_ORGANIZATION`, `TEAM_NOT_FOUND`, `TEAM_NAME_INVALID`, `TEAM_DUPLICATED` (#60), `TRANSFER_TO_SELF` (#61) |
 | `PostingConflictReason` | `POSTING_409` | `NOT_DRAFT`(DRAFT 아닌 공고 수정 또는 삭제), `ALREADY_PUBLISHED`(이미 게시된 공고 재게시), `INVALID_STATUS_TRANSITION`(정해진 다음 단계가 아님, #66), `DOC_RESULT_NOT_CONFIRMED`(서류 결과 미확정, #66), `FINAL_RESULT_NOT_CONFIRMED`(최종 결과 미확정, #66), `NOT_RECRUITING`(모집 기간이 아님, #69) |

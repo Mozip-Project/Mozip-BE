@@ -34,11 +34,11 @@ public enum OrganizationErrorCode implements ErrorCode {
 ```java
 // 단체 생성 입력의 필드 간 규칙 위반 (COMMON_400의 reason으로 응답해 프론트가 어느 필드인지 분기)
 public enum OrganizationInputReason {
-	COUNCIL_LEVEL_REQUIRED,
+	SCHOOL_REQUIRED,
 	SCHOOL_NOT_ALLOWED
 }
 
-throw new BusinessException(CommonErrorCode.INVALID_INPUT, OrganizationInputReason.COUNCIL_LEVEL_REQUIRED);
+throw new BusinessException(CommonErrorCode.INVALID_INPUT, OrganizationInputReason.SCHOOL_REQUIRED);
 ```
 
 ## 디버그 정보

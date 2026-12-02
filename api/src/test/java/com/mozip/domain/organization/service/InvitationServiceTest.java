@@ -15,8 +15,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
-import com.mozip.domain.organization.dto.CreateOrganizationInput;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Invitation;
 import com.mozip.domain.organization.entity.InvitationStatus;
 import com.mozip.domain.organization.entity.InviteLink;
@@ -31,6 +30,7 @@ import com.mozip.domain.organization.exception.MemberInputReason;
 import com.mozip.domain.organization.exception.MemberReason;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
@@ -50,6 +50,9 @@ class InvitationServiceTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private MemberService memberService;
@@ -74,8 +77,8 @@ class InvitationServiceTest {
 		representative = saveUser("01099990031", "대표자");
 		invitee = saveUser(INVITEE_PHONE, "초대받은 회원");
 		outsider = saveUser("01099990033", "외부인");
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		team = teamRepository.save(Team.create(organization, "기획팀", 0));
 	}
 
@@ -156,15 +159,15 @@ class InvitationServiceTest {
 	@Test
 	@DisplayName("다른 단체 팀이나 팀 없는 단체의 팀 지정은 COMMON_400이다")
 	void inviteWithInvalidTeam() {
-		Organization other = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		Organization other = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		Team otherTeam = teamRepository.save(Team.create(other, "다른 팀", 0));
 		assertError(() -> invitationService.inviteMember(representative.getId(), organization.getId(),
 			INVITEE_PHONE, otherTeam.getId()), CommonErrorCode.INVALID_INPUT, MemberInputReason.TEAM_NOT_FOUND.name());
 
-		Organization noTeam = organizationService.createOrganization(representative.getId(),
-			new CreateOrganizationInput("팀 없는 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true,
-				null, null));
+		Organization noTeam = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.input(OrganizationTestFixtures.randomName(), OrganizationType.CLUB, null,
+				OrganizationScope.UNION, null, true));
 		assertError(() -> invitationService.inviteMember(representative.getId(), noTeam.getId(), INVITEE_PHONE,
 			team.getId()), CommonErrorCode.INVALID_INPUT, MemberInputReason.NO_TEAM_ORGANIZATION.name());
 	}
