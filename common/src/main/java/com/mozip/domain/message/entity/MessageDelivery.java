@@ -66,4 +66,23 @@ public class MessageDelivery extends BaseEntity {
 		return new MessageDelivery(message, application, email);
 	}
 
+	// worker가 발송에 성공했을 때 남김. PENDING일 때만 가능(같은 작업이 두 번 와도 한 번만 바뀌게)
+	public void markSuccess() {
+		requirePending();
+		this.status = MessageDeliveryStatus.SUCCESS;
+	}
+
+	// worker가 재시도를 모두 소진(DLQ로 이동)했을 때 남김. PENDING일 때만 가능
+	public void markFailed(String reason) {
+		requirePending();
+		this.status = MessageDeliveryStatus.FAILED;
+		this.failReason = reason;
+	}
+
+	private void requirePending() {
+		if (status != MessageDeliveryStatus.PENDING) {
+			throw new IllegalArgumentException("PENDING이 아닌 전달 내역은 상태를 바꿀 수 없습니다.");
+		}
+	}
+
 }
