@@ -26,21 +26,30 @@ public class MailTaskStreamConfig {
 	@Bean(initMethod = "start", destroyMethod = "stop")
 	public StreamMessageListenerContainer<String, MapRecord<String, String, String>> mailTaskStreamContainer(
 		StringRedisTemplate redisTemplate,
-		MailTaskStreamListener listener
+		MailTaskStreamListener listener,
+		WorkerIdentity identity
 	) {
 		ensureConsumerGroup(redisTemplate);
 
 		StreamMessageListenerContainerOptions<String, MapRecord<String, String, String>> options =
 			StreamMessageListenerContainerOptions.builder()
 				.pollTimeout(Duration.ofSeconds(5))
+				.errorHandler(error -> {
+					log.warn("작업 스트림 읽기 실패: cause={}", error.getClass().getSimpleName());
+					try {
+						Thread.sleep(1000);
+					} catch (InterruptedException interrupted) {
+						Thread.currentThread().interrupt();
+					}
+				})
 				.build();
 		StreamMessageListenerContainer<String, MapRecord<String, String, String>> container =
 			StreamMessageListenerContainer.create(redisTemplate.getConnectionFactory(), options);
 
-		container.receive(
-			Consumer.from(MailTaskStream.CONSUMER_GROUP, MailTaskStream.CONSUMER_NAME),
-			StreamOffset.create(MailTaskStream.KEY, ReadOffset.lastConsumed()),
-			listener);
+		container.register(StreamMessageListenerContainer.StreamReadRequest
+			.builder(StreamOffset.create(MailTaskStream.KEY, ReadOffset.lastConsumed()))
+			.consumer(Consumer.from(MailTaskStream.CONSUMER_GROUP, identity.name()))
+			.cancelOnError(error -> false).autoAcknowledge(false).build(), listener);
 
 		return container;
 	}

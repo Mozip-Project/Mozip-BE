@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.sesv2.model.Destination;
 import software.amazon.awssdk.services.sesv2.model.EmailContent;
 import software.amazon.awssdk.services.sesv2.model.Message;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
+import software.amazon.awssdk.services.sesv2.model.TooManyRequestsException;
 
 @Slf4j
 @Component
@@ -48,9 +49,10 @@ public class SesMailSender implements MailSender {
 			.build();
 		try {
 			sesV2Client.sendEmail(request);
+		} catch (TooManyRequestsException e) {
+			throw new RetryableMailException(e);
 		} catch (SdkException e) {
-			// 한도 초과, 일시 장애 등. worker가 이 작업을 best-effort로 처리하므로 여기서 던져도 호출자에게는 안 전달됨(로그만 남음)
-			log.error("SES 메일 발송 실패: to={}, cause={}, message={}", to, e.getClass().getSimpleName(), e.getMessage());
+			log.error("SES 메일 발송 실패: cause={}", e.getClass().getSimpleName());
 			throw new BusinessException(MailErrorCode.SEND_FAILED).addContext("cause", e.getClass().getSimpleName());
 		}
 	}

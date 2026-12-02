@@ -9,6 +9,8 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import com.mozip.global.redis.WorkerChannel;
 
 @Configuration
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(
+	name = "worker.legacy-pubsub-enabled", havingValue = "true", matchIfMissing = true)
 public class RedisListenerConfig {
 
 	@Bean

@@ -81,6 +81,7 @@ public class SchoolVerificationService {
 			return true;
 		}
 		try {
+			codeRepository.markPending(email);
 			mailTaskPublisher.publishSchoolVerificationMail(email, mailSubject(), mailBody(school.getName(), code));
 		} catch (RuntimeException e) {
 			// worker로 작업을 넘기지 못함. 다시 요청해야 하므로 방금 저장한 인증번호는 지움
@@ -89,7 +90,6 @@ public class SchoolVerificationService {
 		}
 		// 여기까지는 Redis에 작업을 넘긴 것만 보장. 실제 발송 성공/실패는 worker가 markSent/markFailed로 남기고
 		// schoolEmailVerificationStatus로 조회함 (true는 "요청이 접수됐다"는 뜻이지 "메일이 갔다"는 뜻이 아님)
-		codeRepository.markPending(email);
 		return true;
 	}
 

@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mozip-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: mozip-worker
 spec:
@@ -16,8 +18,14 @@ spec:
     spec:
       imagePullSecrets:
         - name: ghcr-secret
-      nodeSelector:
-        kubernetes.io/hostname: k8s-worker
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: mozip-worker
+      terminationGracePeriodSeconds: 45
 
       containers:
         - name: mozip-worker
