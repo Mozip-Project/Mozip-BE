@@ -1,8 +1,8 @@
 # 개발/운영 외부 설정 점검과 복구
 
-이슈 #204에서 확인한 S3 CORS, 공유 Discord 봇의 콜백, 메일 공급자, 인증 우회, 지원 유일성 제약 차이를 다룬다. SMS 설정은 #202/#203, 결과/공지 실제 발송은 #200/#201에서 관리한다.
+이슈 #204에서 확인한 공유 Discord 봇의 콜백, 메일 공급자, 인증 우회, 지원 유일성 제약 차이를 다룬다. SMS 설정은 #202/#203, 결과/공지 실제 발송은 #200/#201에서 관리한다.
 
-저장소 변경과 외부 서비스 적용은 별개다. PR을 머지해도 S3, Discord, DB는 자동으로 변경되지 않는다. 아래 외부 적용 단계와 검증이 끝나야 운영 장애가 해소된다.
+저장소 변경과 외부 서비스 적용은 별개다. PR을 머지해도 Discord 콜백과 DB 제약은 자동으로 변경되지 않는다. 아래 외부 적용 단계와 검증이 끝나야 운영 장애가 해소된다.
 
 ## 저장소 변경 배포
 
@@ -20,13 +20,7 @@ python3 -B k8s/environment/check.py check --environment prod --context kubernete
 python3 -B k8s/environment/check.py check --environment dev --context kubernetes-admin@kubernetes
 ```
 
-기본 동작은 S3 OPTIONS, Discord 앱 조회, ConfigMap/Deployment/파드 조회, GraphQL `me` 조회다. 파일 업로드, 단체 심사, 문자/메일 발송은 수행하지 않는다. 문제가 있거나 검사에 실패하면 종료 코드 1이다. DB는 아래 SQL로 따로 검사한다.
-
-S3만 검사할 때는 AWS 자격 증명이나 kubectl이 필요 없다.
-
-```bash
-python3 -B k8s/environment/check.py s3 --environment prod
-```
+기본 동작은 Discord 앱 조회, ConfigMap/Deployment/파드 조회, GraphQL `me` 조회다. 단체 심사, 문자/메일 발송은 수행하지 않는다. 문제가 있거나 검사에 실패하면 종료 코드 1이다. DB는 아래 SQL로 따로 검사한다.
 
 클러스터 내부에서 공개 API 도메인에 연결할 수 없는 경우 인증 검사는 외부에서 실행한다. 연결 실패도 점검 실패로 표시하며 통과로 간주하지 않는다. `auth`는 kubectl과 자격 증명 없이 실행할 수 있다.
 
@@ -36,27 +30,6 @@ python3 -B k8s/environment/check.py auth --environment dev
 ```
 
 전체 점검은 SMS 및 알림 실제 배달 성공을 검증하는 도구가 아니다. GraphQL은 HTTP 200이어도 `errors[].extensions.code`와 사용자 데이터 유무를 함께 검사한다.
-
-## 운영 S3 CORS 적용
-
-`s3-cors-prod.json`은 운영 사이트 두 origin에 PUT/GET/HEAD와 요청 헤더를 허용한다. 버킷의 공개 접근 차단이나 IAM 정책은 변경하지 않으며 파일 접근은 기존 presigned URL을 사용한다. localhost는 개발 버킷을 사용한다.
-
-AWS CLI에 대상 버킷의 CORS 조회/변경 권한을 가진 자격 증명을 준비한 뒤 실제 AWS 계정 ID를 지정한다. 예시는 Bash 기준이며 백업 경로는 저장소 밖의 새 파일로 지정한다.
-
-```bash
-python3 -B k8s/environment/check.py s3 --environment prod --apply \
-  --account-id "$MOZIP_AWS_ACCOUNT_ID" --backup /tmp/mozip-prod-cors-before-204.json
-```
-
-현재 CORS를 먼저 백업하고 선언 전체를 적용한 뒤 두 사이트 origin의 PUT/GET/HEAD 사전 요청을 확인한다. 기존 백업 파일이 있으면 덮어쓰지 않고 중단한다. CORS 전파 중 검사에 실패하면 `s3` 읽기 전용 명령을 다시 실행한다.
-
-되돌릴 때는 백업 정책을 적용한다.
-
-```bash
-aws s3api put-bucket-cors --bucket mozip-prod-assets --region ap-northeast-2 \
-  --expected-bucket-owner "$MOZIP_AWS_ACCOUNT_ID" \
-  --cors-configuration file:///tmp/mozip-prod-cors-before-204.json
-```
 
 ## 공유 Discord 봇 콜백 복구
 
@@ -108,6 +81,5 @@ PGSERVICE=mozip-prod PGOPTIONS='-c lock_timeout=5s -c statement_timeout=60s' \
 
 ## 근거
 
-- [AWS S3 CORS 설정](https://docs.aws.amazon.com/cli/latest/reference/s3api/put-bucket-cors.html)
 - [Discord 애플리케이션 수정 API](https://docs.discord.com/developers/resources/application#edit-current-application)
 - [Kubernetes 환경변수 설정](https://kubernetes.io/docs/tasks/inject-data-application/define-environment-variable-container/)

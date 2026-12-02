@@ -16,30 +16,10 @@ spec.loader.exec_module(check)
 
 
 def args(**kwargs):
-    return argparse.Namespace(environment="prod", context="test-context", apply=False, backup=None,
-                              account_id="123456789012", **kwargs)
+    return argparse.Namespace(environment="prod", context="test-context", apply=False, backup=None, **kwargs)
 
 
 class EnvironmentCheckTest(unittest.TestCase):
-    def test_s3_checks_both_real_origins_and_all_required_methods(self):
-        def response(url, method, headers):
-            self.assertEqual(method, "OPTIONS")
-            self.assertIn("mozip-prod-assets.s3", url)
-            return 200, {"Access-Control-Allow-Origin": headers["Origin"],
-                         "Access-Control-Allow-Methods": "PUT, GET, HEAD",
-                         "Access-Control-Allow-Headers": "content-type"}, b""
-        with patch.object(check, "http", side_effect=response) as request:
-            self.assertEqual(check.check_s3("prod"), [])
-        self.assertEqual(request.call_count, 6)
-
-    def test_http_200_without_cors_permissions_still_fails(self):
-        with patch.object(check, "http", return_value=(200, {}, b"")):
-            self.assertEqual(len(check.check_s3("prod")), 6)
-
-    def test_prod_cors_policy_does_not_allow_localhost(self):
-        origins = check.cors_policy()["CORSRules"][0]["AllowedOrigins"]
-        self.assertEqual(set(origins), {"https://www.mo-zip.com", "https://mo-zip.com"})
-
     def test_graphql_null_data_and_expected_errors_pass(self):
         def response(url, method, headers, body):
             code = "AUTH_003" if "Cookie" in headers else "COMMON_401"
@@ -113,33 +93,16 @@ class EnvironmentCheckTest(unittest.TestCase):
                 self.assertEqual(request.call_count, 1)
             self.assertEqual(Path(options.backup).read_text(), "original")
 
-    def test_s3_apply_preserves_old_rules_before_put_and_checks_owner(self):
-        options = args()
-        old = {"CORSRules": [{"AllowedOrigins": ["http://localhost:3000"]}], "ResponseMetadata": {}}
-        with tempfile.TemporaryDirectory() as directory:
-            options.backup = str(Path(directory) / "s3.json")
-            def command(*command):
-                self.assertIn("--expected-bucket-owner", command)
-                self.assertIn(options.account_id, command)
-                if "get-bucket-cors" in command:
-                    return json.dumps(old)
-                self.assertEqual(json.loads(Path(options.backup).read_text()), {"CORSRules": old["CORSRules"]})
-                self.assertIn("put-bucket-cors", command)
-                return ""
-            with patch.object(check, "command", side_effect=command), contextlib.redirect_stdout(io.StringIO()):
-                check.apply_s3(options)
-
     def test_check_cannot_mutate_and_dev_cannot_change_shared_bot(self):
         for command in (["check", "--context", "test", "--apply", "--backup", "x"],
                         ["discord", "--context", "test", "--environment", "dev", "--apply", "--backup", "x"],
-                        ["s3", "--apply", "--backup", "x"]):
+                        ["auth", "--apply", "--backup", "x"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
                 check.main(command)
             self.assertEqual(result.exception.code, 2)
 
     def test_check_continues_after_failure_and_exits_nonzero(self):
-        with patch.object(check, "check_s3", side_effect=RuntimeError("connection failed")), \
-                patch.object(check, "discord", return_value=[]), \
+        with patch.object(check, "discord", side_effect=RuntimeError("connection failed")), \
                 patch.object(check, "check_runtime", return_value=[]), \
                 patch.object(check, "check_auth", return_value=[]) as auth, \
                 contextlib.redirect_stdout(io.StringIO()):

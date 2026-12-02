@@ -11,12 +11,11 @@ import urllib.error
 import urllib.request
 
 
-HERE = Path(__file__).resolve().parent
 DISCORD_APP_ID = "1577637910457356329"
 DISCORD_ENDPOINT = "https://api.mo-zip.com/api/discord/interactions"
 TARGETS = {
-    "dev": ("mozip-dev", "https://api-dev.mo-zip.com", "mozip-dev-assets"),
-    "prod": ("mozip", "https://api.mo-zip.com", "mozip-prod-assets"),
+    "dev": ("mozip-dev", "https://api-dev.mo-zip.com"),
+    "prod": ("mozip", "https://api.mo-zip.com"),
 }
 
 
@@ -55,42 +54,6 @@ def backup(path, data):
     with Path(path).open("x", encoding="utf-8") as output:
         json.dump(data, output, ensure_ascii=False, indent=2)
         output.write("\n")
-
-
-def cors_policy():
-    return json.loads((HERE / "s3-cors-prod.json").read_text(encoding="utf-8"))
-
-
-def check_s3(environment):
-    bucket = TARGETS[environment][2]
-    problems = []
-    for rule in cors_policy()["CORSRules"]:
-        for origin in rule["AllowedOrigins"]:
-            for method in rule["AllowedMethods"]:
-                status, headers, _ = http(
-                    f"https://{bucket}.s3.ap-northeast-2.amazonaws.com/environment-check",
-                    "OPTIONS", {"Origin": origin, "Access-Control-Request-Method": method,
-                                "Access-Control-Request-Headers": "content-type"},
-                )
-                allowed_methods = {item.strip() for item in headers.get("Access-Control-Allow-Methods", "").split(",")}
-                allowed_headers = {item.strip().lower() for item in headers.get("Access-Control-Allow-Headers", "").split(",")}
-                if (status != 200 or headers.get("Access-Control-Allow-Origin") != origin
-                        or method not in allowed_methods or not ({"*", "content-type"} & allowed_headers)):
-                    problems.append(f"S3 {origin} {method}: preflight failed (HTTP {status})")
-    return problems
-
-
-def apply_s3(args):
-    if args.environment != "prod":
-        raise RuntimeError("This CORS policy is for production only")
-    bucket = TARGETS["prod"][2]
-    common = ("--bucket", bucket, "--expected-bucket-owner", args.account_id,
-              "--region", "ap-northeast-2")
-    before = json.loads(command("aws", "s3api", "get-bucket-cors", *common, "--output", "json"))
-    backup(args.backup, {"CORSRules": before["CORSRules"]})
-    command("aws", "s3api", "put-bucket-cors", *common,
-            "--cors-configuration", json.dumps(cors_policy()))
-    print("Applied production S3 CORS; verifying browser preflights")
 
 
 def discord(args):
@@ -165,7 +128,7 @@ def check_runtime(args):
 
 def check_auth(environment):
     problems = []
-    _, api, _ = TARGETS[environment]
+    _, api = TARGETS[environment]
     cases = [("invalid-cookie", {"Cookie": "access_token=invalid-environment-check"}, "AUTH_003")]
     if environment == "dev":
         cases.append(("no-mock", {"X-Mock-Role": "NONE"}, "COMMON_401"))
@@ -186,25 +149,18 @@ def check_auth(environment):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "s3", "discord", "auth"))
+    parser.add_argument("action", choices=("check", "discord", "auth"))
     parser.add_argument("--environment", choices=tuple(TARGETS), default="prod")
     parser.add_argument("--context", help="Explicit kubectl context for runtime/Discord checks")
-    parser.add_argument("--apply", action="store_true", help="Apply external configuration (s3/discord only)")
+    parser.add_argument("--apply", action="store_true", help="Apply external configuration (discord only)")
     parser.add_argument("--backup", help="New file for the previous external configuration")
-    parser.add_argument("--account-id", help="Expected 12-digit AWS bucket owner for S3 writes")
     args = parser.parse_args(argv)
     if args.action in ("check", "discord") and not args.context:
         parser.error("--context is required")
-    if args.apply and (args.action not in ("s3", "discord") or args.environment != "prod" or not args.backup):
-        parser.error("--apply requires s3/discord, --environment prod and --backup")
-    if args.apply and args.action == "s3" and (not args.account_id or len(args.account_id) != 12 or not args.account_id.isdigit()):
-        parser.error("S3 --apply requires a 12-digit --account-id")
+    if args.apply and (args.action != "discord" or args.environment != "prod" or not args.backup):
+        parser.error("--apply requires discord, --environment prod and --backup")
     problems = []
     checks = []
-    if args.action in ("s3", "check"):
-        if args.apply:
-            apply_s3(args)
-        checks.append(("S3", lambda: check_s3(args.environment)))
     if args.action in ("discord", "check"):
         checks.append(("Discord", lambda: discord(args)))
     if args.action == "check":
