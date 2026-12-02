@@ -594,14 +594,16 @@ class MessageServiceTest {
 	}
 
 	@Test
-	@DisplayName("받는 사람 전원이 이메일 경고면 MESSAGE_422(NO_SENDABLE_RECIPIENTS)고 메시지가 만들어지지 않는다")
-	void sendNoticeRejectsAllWarned() {
+	@DisplayName("받는 사람 전원이 이메일 경고여도 막지 않고 메일 전달 없이 SENT 메시지를 만든다")
+	void sendNoticeToAllWarnedWithoutMail() {
 		submitApplication("오타", "PENDING", "typo@gmai.com");
 		submitApplication("없음", "PENDING", null);
 
-		assertBusinessException(() -> messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", "본문"),
-			MessageErrorCode.NOT_SENDABLE, MessageSendReason.NO_SENDABLE_RECIPIENTS);
-		assertThat(messageRepository.findAll()).isEmpty();
+		Message message = messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", "본문");
+
+		assertThat(message.getStatus()).isEqualTo(MessageStatus.SENT);
+		assertThat(message.getSentAt()).isNotNull();
+		assertThat(messageDeliveryRepository.findAllByMessageInOrderById(List.of(message))).isEmpty();
 	}
 
 	@Test

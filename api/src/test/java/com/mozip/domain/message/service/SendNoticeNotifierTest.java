@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.time.LocalDateTime;
@@ -163,6 +164,22 @@ class SendNoticeNotifierTest {
 		verify(messageMailQueue).enqueue(eq(message), mailCaptor.capture());
 		assertThat(mailCaptor.getValue()).extracting(delivery -> delivery.getApplication().getId())
 			.containsExactly(ok.getId());
+	}
+
+	@Test
+	@DisplayName("받는 사람 전원이 이메일 경고면 메일 작업은 넣지 않고 MOZIP 알림만 전원에게 보낸다")
+	@SuppressWarnings("unchecked")
+	void notifiesOnlyWhenNoneMailable() {
+		Application noEmail = submitApplication("이메일없음", null);
+		Application warned = submitApplication("경고", "typo@gmai.com");
+
+		Message message = messageService.sendNotice(operatorId, postingId, MessageTarget.ALL, "제목", "본문");
+
+		ArgumentCaptor<List<Application>> notifyCaptor = ArgumentCaptor.forClass(List.class);
+		verify(messageNotifier).notifyNotice(eq(message), notifyCaptor.capture());
+		assertThat(notifyCaptor.getValue()).extracting(Application::getId)
+			.containsExactlyInAnyOrder(noEmail.getId(), warned.getId());
+		verify(messageMailQueue, never()).enqueue(any(), any());
 	}
 
 	@Test

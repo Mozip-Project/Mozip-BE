@@ -87,6 +87,21 @@ class MessageEntityTest {
 	}
 
 	@Test
+	@DisplayName("SENDING 메시지만 발송 완료(SENT)로 바꿀 수 있고 sentAt이 남는다")
+	void marksSentOnlyWhenSending() {
+		Message notice = Message.createNoticeSending(null, sender, MessageTarget.ALL, "제목", "본문");
+		LocalDateTime sentAt = LocalDateTime.now();
+
+		notice.markSent(sentAt);
+
+		assertThat(notice.getStatus()).isEqualTo(MessageStatus.SENT);
+		assertThat(notice.getSentAt()).isEqualTo(sentAt);
+		assertThatThrownBy(() -> notice.markSent(sentAt)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> create("제목", "본문").markSent(sentAt))
+			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
 	@DisplayName("전달 내역은 PENDING으로 만들어지고 주소가 비면 만들 수 없다")
 	void createsPendingDelivery() {
 		Message message = create("제목", "본문");

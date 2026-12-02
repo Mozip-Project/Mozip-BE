@@ -33,9 +33,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		ErrorCode errorCode = e.getErrorCode();
 		// 4xx는 warn, 5xx는 장애 발생이므로 error
 		if (errorCode.getStatus().is5xxServerError()) {
-			log.error("Business exception: code={}, context={}", errorCode.getCode(), e.getContext(), e);
+			log.error("Business exception: code={}, reason={}, context={}", errorCode.getCode(), e.getReason(), e.getContext(), e);
 		} else {
-			log.warn("Business exception: code={}, context={}", errorCode.getCode(), e.getContext());
+			log.warn("Business exception: code={}, reason={}, context={}", errorCode.getCode(), e.getReason(), e.getContext());
 		}
 		if (!e.getFieldErrors().isEmpty()) {
 			return ResponseEntity.status(errorCode.getStatus())

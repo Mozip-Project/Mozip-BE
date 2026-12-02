@@ -54,12 +54,12 @@ class GraphqlExceptionResolverTest {
 					.doesNotContainKey("context");
 			});
 
-		assertThat(output).contains("WARN", "[" + TRACE_ID + "]", "code=COMMON_404, context={applicationId=9}");
+		assertThat(output).contains("WARN", "[" + TRACE_ID + "]", "code=COMMON_404, reason=null, context={applicationId=9}");
 	}
 
 	@Test
-	@DisplayName("reason이 있는 BusinessException은 extensions에 reason을 enum 이름으로 담는다")
-	void resolveBusinessExceptionWithReason() {
+	@DisplayName("reason이 있는 BusinessException은 extensions와 로그에 reason을 enum 이름으로 담는다")
+	void resolveBusinessExceptionWithReason(CapturedOutput output) {
 		withTraceId().document("{ testReason }")
 			.execute()
 			.errors()
@@ -69,6 +69,8 @@ class GraphqlExceptionResolverTest {
 					.containsEntry("code", "COMMON_403")
 					.containsEntry("reason", "NOT_OPERATOR");
 			});
+
+		assertThat(output).contains("code=COMMON_403, reason=NOT_OPERATOR");
 	}
 
 	@Test

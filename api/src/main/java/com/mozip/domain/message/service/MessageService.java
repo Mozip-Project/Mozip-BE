@@ -146,7 +146,8 @@ public class MessageService {
 	}
 
 	// 공지 발송. 초안 저장 UI가 없어 이 호출 하나로 Message(SENDING)를 만들고 바로 발송을 시작함.
-	// 같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). 이메일 경고가 있는 지원자는 메일에서만 빠지고 알림은 전원에게 보냄
+	// 같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). 이메일 경고가 있는 지원자는 메일에서만 빠지고 알림은 전원에게 보냄.
+	// 연락처 이메일은 선택 입력이라 전원이 경고여도 막지 않고 알림만 보냄(#192)
 	@Transactional
 	public Message sendNotice(Long userId, Long postingId, MessageTarget recipientType, String subject,
 		String body) {
@@ -162,17 +163,19 @@ public class MessageService {
 			throw notSendable(MessageSendReason.NO_RECIPIENTS, posting, recipientType);
 		}
 		List<Candidate> sendable = candidates.stream().filter(Candidate::sendable).toList();
-		if (sendable.isEmpty()) {
-			throw notSendable(MessageSendReason.NO_SENDABLE_RECIPIENTS, posting, recipientType);
-		}
 
 		User sender = userRepository.getReferenceById(userId);
 		Message message = messageRepository.saveAndFlush(
 			Message.createNoticeSending(posting, sender, recipientType, subject, body));
+		messageNotifier.notifyNotice(message, candidates.stream().map(Candidate::application).toList());
+		// 메일 전달이 0건이면 worker가 처리할 일이 없어 SENDING에 머무르므로 바로 SENT로 끝냄
+		if (sendable.isEmpty()) {
+			message.markSent(LocalDateTime.now());
+			return message;
+		}
 		List<MessageDelivery> deliveries = messageDeliveryRepository.saveAll(sendable.stream()
 			.map(candidate -> MessageDelivery.create(message, candidate.application(), candidate.email()))
 			.toList());
-		messageNotifier.notifyNotice(message, candidates.stream().map(Candidate::application).toList());
 		messageMailQueue.enqueue(message, deliveries);
 		return message;
 	}
