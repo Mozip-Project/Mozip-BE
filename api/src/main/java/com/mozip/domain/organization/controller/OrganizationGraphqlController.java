@@ -292,10 +292,11 @@ public class OrganizationGraphqlController {
 		return manageableOnly(organizations, principal, this::resolveProofFileUrl);
 	}
 
-	// proofFileKey가 있으면 presigned GET URL로 변환, 없으면(예전 데이터) 저장된 URL을 그대로 반환
+	// proofFileKey가 있을 때만 presigned GET URL로 변환. 레거시 proofFileUrl 컬럼은 서명 없이 저장된 그대로라
+	// 언제 만료될지 알 수 없어 더는 읽지 않음(그 값이 있던 단체는 재등록 때 파일을 다시 올려야 함)
 	private String resolveProofFileUrl(Organization organization) {
 		String fileKey = organization.getProofFileKey();
-		return fileKey == null ? organization.getProofFileUrl() : fileService.presignGet(fileKey);
+		return fileKey == null ? null : fileService.presignGet(fileKey);
 	}
 
 	@BatchMapping(typeName = "Organization", field = "proofFileKey")
