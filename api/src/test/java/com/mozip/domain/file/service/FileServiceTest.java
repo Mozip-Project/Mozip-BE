@@ -12,6 +12,8 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import com.mozip.domain.file.dto.FilePurpose;
@@ -49,11 +51,19 @@ class FileServiceTest {
 			.isEqualTo(FileErrorCode.UNSUPPORTED_FILE_TYPE);
 	}
 
-	@Test
-	@DisplayName("purpose별 허용 용량을 초과하면 FILE_413을 던진다")
-	void fileTooLarge() {
-		PresignedUrlRequest request = new PresignedUrlRequest(FilePurpose.ORG_LOGO, "logo.png", "image/png",
-			10 * 1024 * 1024L);
+	@ParameterizedTest
+	@CsvSource({
+		"ORG_LOGO, image/png, 10",
+		"POSTING_IMAGE, image/png, 10",
+		"APPLICATION_ATTACHMENT, application/pdf, 20",
+		"APPLICATION_ATTACHMENT, video/mp4, 20",
+		"PROFILE_IMAGE, image/png, 10",
+		"ORG_PROOF, application/pdf, 10"
+	})
+	@DisplayName("업로드 용도별 허용 용량을 1바이트 초과하면 FILE_413을 던진다")
+	void fileTooLarge(FilePurpose purpose, String contentType, int maxSizeMb) {
+		PresignedUrlRequest request = new PresignedUrlRequest(purpose, "upload", contentType,
+			maxSizeMb * 1024 * 1024L + 1);
 
 		assertThatThrownBy(() -> fileService.issuePresignedUrl(request))
 			.isInstanceOf(BusinessException.class)
@@ -77,22 +87,30 @@ class FileServiceTest {
 		assertThat(response.fileUrl()).isEqualTo("https://s3.example.com/preview");
 	}
 
-	@Test
-	@DisplayName("신고한 size가 서명의 contentLength로 들어가 다른 크기의 업로드를 S3가 거부하게 만든다")
-	void signsWithReportedContentLength() throws Exception {
+	@ParameterizedTest
+	@CsvSource({
+		"ORG_LOGO, image/png, 10",
+		"POSTING_IMAGE, image/png, 10",
+		"APPLICATION_ATTACHMENT, application/pdf, 20",
+		"APPLICATION_ATTACHMENT, video/mp4, 20",
+		"PROFILE_IMAGE, image/png, 10",
+		"ORG_PROOF, application/pdf, 10"
+	})
+	@DisplayName("업로드 용도별 최대 용량을 허용하고 신고한 size를 서명의 contentLength에 넣는다")
+	void signsWithReportedContentLength(FilePurpose purpose, String contentType, int maxSizeMb) throws Exception {
 		ArgumentCaptor<PutObjectPresignRequest> captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
 		PresignedPutObjectRequest presigned = mock(PresignedPutObjectRequest.class);
 		when(presigned.url()).thenReturn(URI.create("https://s3.example.com/presigned").toURL());
 		when(s3Presigner.presignPutObject(captor.capture())).thenReturn(presigned);
 		stubPresignGet("https://s3.example.com/preview");
 
-		PresignedUrlRequest request = new PresignedUrlRequest(FilePurpose.POSTING_IMAGE, "poster.png", "image/png",
-			1000L);
+		long size = maxSizeMb * 1024 * 1024L;
+		PresignedUrlRequest request = new PresignedUrlRequest(purpose, "upload", contentType, size);
 
 		fileService.issuePresignedUrl(request);
 
 		verify(s3Presigner).presignPutObject(any(PutObjectPresignRequest.class));
-		assertThat(captor.getValue().putObjectRequest().contentLength()).isEqualTo(1000L);
+		assertThat(captor.getValue().putObjectRequest().contentLength()).isEqualTo(size);
 	}
 
 	@Test

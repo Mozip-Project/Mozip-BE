@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToIntFunction;
 
 import com.mozip.domain.evaluation.dto.OpinionCounts;
 import com.mozip.domain.evaluation.entity.Opinion;
@@ -33,10 +34,23 @@ public final class DocEvaluationSummaryCalculator {
 	// memberCount는 공고 단체 운영진 수, useScore는 posting.docScorePerQuestion
 	// 결과는 지원서 id로 찾고 순서는 넘겨받은 지원자 순서 그대로
 	public static Map<Long, Stat> calculate(List<Applicant> applicants, int memberCount, boolean useScore) {
+		return calculate(applicants, applicant -> memberCount, useScore);
+	}
+
+	// 면접 평가 취합용. 지원자마다 평가해야 하는 인원(그 지원자 면접 칸의 면접관 수)이 달라 지원서 id로 받음
+	public static Map<Long, Stat> calculate(List<Applicant> applicants, Map<Long, Integer> evaluatorCountByApplicationId,
+		boolean useScore) {
+		return calculate(applicants, applicant -> evaluatorCountByApplicationId.getOrDefault(applicant.applicationId(), 0),
+			useScore);
+	}
+
+	private static Map<Long, Stat> calculate(List<Applicant> applicants, ToIntFunction<Applicant> evaluatorCount,
+		boolean useScore) {
 		Map<Long, Double> averages = new LinkedHashMap<>();
 		Map<Long, OpinionCounts> counts = new LinkedHashMap<>();
 		List<Applicant> completed = new ArrayList<>();
 		for (Applicant applicant : applicants) {
+			int memberCount = evaluatorCount.applyAsInt(applicant);
 			averages.put(applicant.applicationId(), useScore ? averageScore(applicant.evaluations()) : null);
 			counts.put(applicant.applicationId(), opinionCounts(applicant.evaluations(), memberCount));
 			if (isComplete(applicant.evaluations(), memberCount)) {

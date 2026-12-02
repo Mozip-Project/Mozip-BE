@@ -17,17 +17,16 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-// 지원자 안내 메시지. (공고, type, target)마다 하나라 합격자용과 불합격자용을 따로 쓰고 따로 발송함
+// 지원자 안내 메시지. DOC_RESULT/FINAL_RESULT는 (공고, type, target)마다 하나라 합격자용과 불합격자용을 따로 쓰고 따로 발송함.
+// NOTICE(공지)는 같은 공고에 여러 번 보낼 수 있어 예외. 그 unique는 JPA로 표현할 수 없는 부분 unique 인덱스라 DDL에만 있음
+// (uk_messages_posting_id_type_target, type <> 'NOTICE'일 때만 적용, #105)
 @Getter
 @Entity
-@Table(name = "messages",
-	uniqueConstraints = @UniqueConstraint(name = "uk_messages_posting_id_type_target",
-		columnNames = {"posting_id", "type", "target"}))
+@Table(name = "messages")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Message extends BaseEntity {
 
@@ -86,6 +85,15 @@ public class Message extends BaseEntity {
 		return new Message(posting, sender, type, target, subject, body);
 	}
 
+	// 공지(NOTICE)는 초안 저장 UI가 없어 DRAFT를 거치지 않고 만든 시점부터 바로 SENDING (sendNotice, #105)
+	public static Message createNoticeSending(Posting posting, User sender, MessageTarget recipientType,
+		String subject, String body) {
+		validateContent(subject, body);
+		Message message = new Message(posting, sender, MessageType.NOTICE, recipientType, subject, body);
+		message.status = MessageStatus.SENDING;
+		return message;
+	}
+
 	// 초안 덮어쓰기. 발송을 시작한 뒤에는 지원자가 받은 내용과 달라지면 안 되므로 DRAFT일 때만 가능
 	public void updateDraft(User sender, String subject, String body) {
 		if (!isDraft()) {
@@ -95,6 +103,15 @@ public class Message extends BaseEntity {
 		this.sender = sender;
 		this.subject = subject;
 		this.body = body;
+	}
+
+	// 전달할 메일이 없는 공지처럼 처리할 전달이 남지 않았을 때 발송을 끝냄. SENDING일 때만 가능
+	public void markSent(LocalDateTime sentAt) {
+		if (status != MessageStatus.SENDING) {
+			throw new IllegalArgumentException("SENDING이 아닌 메시지는 발송 완료로 바꿀 수 없습니다.");
+		}
+		this.status = MessageStatus.SENT;
+		this.sentAt = sentAt;
 	}
 
 	public boolean isDraft() {

@@ -4,6 +4,7 @@ import com.mozip.domain.organization.entity.CouncilLevel;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -19,7 +20,10 @@ public record CreateOrganizationInput(
 	// http, https 주소만 받음
 	@Size(max = 500, message = "증빙 링크는 500자 이하여야 합니다.")
 	@Pattern(regexp = "(?i)^https?://\\S+$", message = "증빙 링크는 http 또는 https 주소여야 합니다.") String proofLink,
-	@Size(max = 500, message = "증빙 파일 주소는 500자 이하여야 합니다.")
-	@Pattern(regexp = "(?i)^https?://\\S+$", message = "증빙 파일 주소는 http 또는 https 주소여야 합니다.") String proofFileUrl
-) {
+	// 파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=ORG_PROOF)으로 받은 fileKey. 접두사와 S3 존재 확인은 서비스에서 함
+	@Size(max = 500, message = "증빙 파일 키는 500자 이하여야 합니다.") String proofFileKey,
+	// verifyOrganizationEmail로 인증을 마친 메일
+	@NotBlank(message = "단체 메일은 필수입니다.") @Email(message = "올바른 이메일 주소를 입력해 주세요")
+	@Size(max = 255, message = "이메일은 255자 이하여야 합니다.") String email
+) implements OrganizationRegistration {
 }

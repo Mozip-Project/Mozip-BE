@@ -6,6 +6,7 @@ import java.util.List;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.school.entity.School;
 import com.mozip.domain.user.entity.Authority;
+import com.mozip.domain.user.entity.Grade;
 import com.mozip.domain.user.entity.Role;
 import com.mozip.domain.user.entity.UserStatus;
 
@@ -19,6 +20,14 @@ public record Me(
 	UserStatus status,
 	Role lastRole,
 	School school,
+	// 학교 메일 인증(SchoolVerification, method SCHOOL_EMAIL, APPROVED)으로 인증한 메일. 미인증이거나
+	// 메일 외 방식으로 인증했으면 null
+	String schoolEmail,
+	// S3 fileKey. UserGraphqlController가 presigned GET URL로 변환해 응답
+	String profileImageUrl,
+	String department,
+	Grade grade,
+	String contactEmail,
 	boolean marketingAgreed,
 	LocalDateTime termsAgreedAt,
 	// 운영진으로 소속된 단체 목록 (단체 전환 선택 UI에 사용)

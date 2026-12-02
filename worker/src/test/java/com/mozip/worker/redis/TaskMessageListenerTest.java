@@ -12,16 +12,21 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.DefaultMessage;
 
 import com.mozip.domain.school.repository.SchoolEmailVerificationCodeRepository;
+import com.mozip.domain.user.repository.PhoneVerificationCodeRepository;
 import com.mozip.global.redis.WorkerChannel;
 import com.mozip.worker.mail.MailSender;
+import com.mozip.worker.sms.SmsSender;
 
 import tools.jackson.databind.ObjectMapper;
 
 class TaskMessageListenerTest {
 
 	private final MailSender mailSender = mock(MailSender.class);
+	private final SmsSender smsSender = mock(SmsSender.class);
 	private final SchoolEmailVerificationCodeRepository codeRepository = mock(SchoolEmailVerificationCodeRepository.class);
-	private final TaskMessageListener listener = new TaskMessageListener(mailSender, codeRepository, new ObjectMapper());
+	private final PhoneVerificationCodeRepository phoneCodeRepository = mock(PhoneVerificationCodeRepository.class);
+	private final TaskMessageListener listener =
+		new TaskMessageListener(mailSender, smsSender, codeRepository, phoneCodeRepository, new ObjectMapper());
 
 	@Test
 	@DisplayName("type이 SEND_MAIL이면 무시한다 (MailTaskStream으로 옮겨서 이 리스너가 처리하지 않음)")
@@ -60,6 +65,32 @@ class TaskMessageListenerTest {
 
 		verify(codeRepository).markFailed("student@school.ac.kr");
 		verify(codeRepository).deleteCode("student@school.ac.kr");
+	}
+
+	@Test
+	@DisplayName("type이 PHONE_VERIFICATION_SMS이고 발송에 성공하면 문자를 보낸다")
+	void sendsSmsWhenPhoneVerificationSmsSucceeds() {
+		String payload = """
+			{"type":"PHONE_VERIFICATION_SMS","to":"01012345678","text":"인증번호 123456"}
+			""";
+
+		listener.onMessage(message(payload), null);
+
+		verify(smsSender).send("01012345678", "인증번호 123456");
+		verify(phoneCodeRepository, never()).deleteCode(any());
+	}
+
+	@Test
+	@DisplayName("type이 PHONE_VERIFICATION_SMS이고 발송에 실패하면 인증번호를 지운다")
+	void deletesCodeWhenPhoneVerificationSmsFails() {
+		doThrow(new RuntimeException("SOLAPI 실패")).when(smsSender).send(any(), any());
+		String payload = """
+			{"type":"PHONE_VERIFICATION_SMS","to":"01012345678","text":"인증번호 123456"}
+			""";
+
+		assertThatCode(() -> listener.onMessage(message(payload), null)).doesNotThrowAnyException();
+
+		verify(phoneCodeRepository).deleteCode("01012345678");
 	}
 
 	@Test

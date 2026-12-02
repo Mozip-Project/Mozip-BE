@@ -61,7 +61,7 @@ class MessageGraphqlControllerTest {
 			message { id status subject body updatedAt sentAt posting { id } sender { id } deliveries { id status email application { id } } }
 			template { subject body }
 			recipientCount sendableCount processedCount deliveredCount failedCount
-			recipients { application { id } email emailWarning suggestedDomain delivery { id status email } }
+			recipients { application { id } email emailWarning suggestedDomain delivery { id status email } interview { id startAt location } }
 		}
 		fail {
 			target
@@ -92,6 +92,15 @@ class MessageGraphqlControllerTest {
 		mutation($postingId: ID!, $targets: [MessageTarget!]!) {
 			sendMessages(postingId: $postingId, type: DOC_RESULT, targets: $targets) {
 		""" + RESULT_MESSAGES_FIELDS + """
+			}
+		}
+		""";
+
+	private static final String SEND_NOTICE_MUTATION = """
+		mutation($postingId: ID!, $recipientType: NoticeRecipientType!, $subject: String!, $body: String!) {
+			sendNotice(postingId: $postingId, recipientType: $recipientType, subject: $subject, body: $body) {
+				id status type target subject body sender { id } posting { id }
+				deliveries { id status email application { id } }
 			}
 		}
 		""";
@@ -204,6 +213,8 @@ class MessageGraphqlControllerTest {
 			.isEqualTo("SUSPICIOUS_DOMAIN");
 		before.path("resultMessages.pass.recipients[1].suggestedDomain").entity(String.class).isEqualTo("gmail.com");
 		before.path("resultMessages.pass.recipients[0].emailWarning").valueIsNull();
+		// 면접 없는 공고라 배정된 면접이 없음
+		before.path("resultMessages.pass.recipients[0].interview").valueIsNull();
 		before.path("resultMessages.fail.recipients[0].application.id").entity(String.class)
 			.isEqualTo(fail.getId().toString());
 
@@ -300,6 +311,54 @@ class MessageGraphqlControllerTest {
 			postingId)).isZero();
 	}
 
+	@Test
+	@DisplayName("로그인 없이 sendNotice를 부르면 COMMON_401이다")
+	void sendNoticeRequiresLogin() {
+		graphQlTester.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", "1")
+			.variable("recipientType", "ALL")
+			.variable("subject", "제목")
+			.variable("body", "본문")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_401"));
+	}
+
+	@Test
+	@DisplayName("운영진이 공지를 보내면 type NOTICE에 SENDING 상태의 메시지가 바로 만들어지고, 운영진이 아니면 COMMON_403이다")
+	void sendsNotice() {
+		User operator = saveUser("운영진");
+		preparePosting(operator);
+		Application recipient = submitApplication("지원자", "PENDING", "notice@gmail.com");
+		HttpGraphQlTester asOperator = asUser(operator);
+
+		GraphQlTester.Response response = asOperator.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", postingId)
+			.variable("recipientType", "ALL")
+			.variable("subject", "공지 제목")
+			.variable("body", "공지 본문")
+			.execute();
+
+		response.path("sendNotice.type").entity(String.class).isEqualTo("NOTICE");
+		response.path("sendNotice.target").entity(String.class).isEqualTo("ALL");
+		response.path("sendNotice.status").entity(String.class).isEqualTo("SENDING");
+		response.path("sendNotice.sender.id").entity(String.class).isEqualTo(operator.getId().toString());
+		response.path("sendNotice.posting.id").entity(String.class).isEqualTo(postingId.toString());
+		response.path("sendNotice.deliveries[0].application.id").entity(String.class)
+			.isEqualTo(recipient.getId().toString());
+		response.path("sendNotice.deliveries[0].status").entity(String.class).isEqualTo("PENDING");
+
+		HttpGraphQlTester asOutsider = asUser(saveUser("외부인"));
+		asOutsider.document(SEND_NOTICE_MUTATION)
+			.variable("postingId", postingId)
+			.variable("recipientType", "ALL")
+			.variable("subject", "제목")
+			.variable("body", "본문")
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
+	}
+
 	private void assertSending(GraphQlTester.Response response, String root, String messageId, Application pass,
 		User operator) {
 		response.path(root + ".pass.message.id").entity(String.class).isEqualTo(messageId);
@@ -355,7 +414,7 @@ class MessageGraphqlControllerTest {
 		jdbcTemplate.update("update users set school_id = ?, contact_email = ? where id = ?", schoolId, contactEmail,
 			applicant.getId());
 		Application application = applicationService.saveDraft(applicant.getId(), postingId,
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null));
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
 		applicationService.submit(applicant.getId(), application.getId());
 		jdbcTemplate.update("update applications set doc_result = ? where id = ?", docResult, application.getId());
 		return application;
@@ -380,7 +439,7 @@ class MessageGraphqlControllerTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -388,7 +447,7 @@ class MessageGraphqlControllerTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -396,7 +455,7 @@ class MessageGraphqlControllerTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null, null, null);
 	}
 
 }

@@ -36,10 +36,21 @@ class DiscordClientConfigTest {
 	}
 
 	@Test
+	@DisplayName("심사 채널 없이 신고 채널만 있어도 켜져 있고 토큰이 있으면 실제 호출 구현을 쓴다")
+	void reportChannelOnly() {
+		assertThat(config.discordClient(reportProperties(true, "token"), new ObjectMapper()))
+			.isInstanceOf(RestDiscordClient.class);
+		assertThat(config.discordClient(reportProperties(false, "token"), new ObjectMapper()))
+			.isInstanceOf(LoggingDiscordClient.class);
+		assertThat(config.discordClient(reportProperties(true, ""), new ObjectMapper()))
+			.isInstanceOf(LoggingDiscordClient.class);
+	}
+
+	@Test
 	@DisplayName("허용된 역할이나 사용자 id가 하나라도 맞으면 심사할 수 있고, 목록이 비면 아무도 못 한다")
 	void reviewer() {
-		DiscordProperties properties = new DiscordProperties(true, "token", null, "channel",
-			List.of(" 111 ", "222"), List.of("999", ""), "https://discord.test");
+		DiscordProperties properties = new DiscordProperties(true, "token", null, "channel", null,
+			List.of(" 111 ", "222"), List.of("999", ""), "https://discord.test", "local");
 
 		assertThat(properties.isReviewer("1", List.of("222", "333"))).isTrue();
 		assertThat(properties.isReviewer("999", List.of())).isTrue();
@@ -52,7 +63,12 @@ class DiscordClientConfigTest {
 	}
 
 	private static DiscordProperties properties(boolean enabled, String botToken, String channelId) {
-		return new DiscordProperties(enabled, botToken, null, channelId, List.of(), List.of(), "https://discord.test");
+		return new DiscordProperties(enabled, botToken, null, channelId, null, List.of(), List.of(), "https://discord.test", "local");
+	}
+
+	private static DiscordProperties reportProperties(boolean enabled, String botToken) {
+		return new DiscordProperties(enabled, botToken, null, null, "report-channel", List.of(), List.of(),
+			"https://discord.test", "local");
 	}
 
 }

@@ -1,5 +1,8 @@
 package com.mozip.domain.organization.entity;
 
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+
 import com.mozip.domain.school.entity.School;
 import com.mozip.global.common.BaseEntity;
 import com.mozip.global.common.ReviewStatus;
@@ -25,6 +28,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Organization extends BaseEntity {
 
+	// name 컬럼 길이 (DDL, 생성 입력 최대 길이와 같음)
+	public static final int NAME_MAX_LENGTH = 50;
+
 	// reject_reason 컬럼 길이 (DDL, 디스코드 사유 입력칸 최대 길이와 같음)
 	public static final int REJECT_REASON_MAX_LENGTH = 500;
 
@@ -32,14 +38,14 @@ public class Organization extends BaseEntity {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column(nullable = false, length = 50)
+	@Column(nullable = false, length = NAME_MAX_LENGTH)
 	private String name;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 30)
 	private OrganizationType type;
 
-	// 학생회가 아니면 null
+	// 학생회가 아니면 null, 학생회도 선택이라 null일 수 있음
 	@Enumerated(EnumType.STRING)
 	@Column(length = 30)
 	private CouncilLevel councilLevel;
@@ -60,8 +66,14 @@ public class Organization extends BaseEntity {
 	@Column(length = 500)
 	private String proofLink;
 
+	// 레거시 컬럼. presigned 업로드 전에는 http(s) 주소를 그대로 저장했음. 이제는 쓰지 않지만(proofFileKey로 교체)
+	// 예전 데이터 조회를 위해 남겨 둠 (proofFileKey가 없을 때만 조회 쪽에서 이 값을 씀)
 	@Column(length = 500)
 	private String proofFileUrl;
+
+	// S3 fileKey (ORG_PROOF). 조회 시 GraphQL 리졸버가 presigned GET URL로 변환
+	@Column(length = 500)
+	private String proofFileKey;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 30)
@@ -82,11 +94,15 @@ public class Organization extends BaseEntity {
 	@Column(columnDefinition = "TEXT")
 	private String description;
 
+	// 등록할 때는 인증을 마친 메일만 들어옴 (OrganizationService)
 	@Column(length = 255)
 	private String email;
 
+	// 대표자가 개설 완료(승인) 안내를 처음 확인한 시각, 아직 안 봤으면 null
+	private LocalDateTime approvalNoticeSeenAt;
+
 	private Organization(String name, OrganizationType type, CouncilLevel councilLevel, OrganizationScope scope,
-		School school, boolean noTeam, String proofLink, String proofFileUrl) {
+		School school, boolean noTeam, String proofLink, String proofFileKey, String email) {
 		this.name = name;
 		this.type = type;
 		this.councilLevel = councilLevel;
@@ -94,20 +110,71 @@ public class Organization extends BaseEntity {
 		this.school = school;
 		this.noTeam = noTeam;
 		this.proofLink = proofLink;
-		this.proofFileUrl = proofFileUrl;
+		this.proofFileKey = proofFileKey;
+		this.email = email;
 		this.reviewStatus = ReviewStatus.PENDING;
 	}
 
-	// 학생회는 세부 구분 필수
+	// 단체 메일 없이 만듦 (다른 도메인 테스트처럼 등록 절차를 거치지 않는 경우)
 	public static Organization create(String name, OrganizationType type, CouncilLevel councilLevel,
-		OrganizationScope scope, School school, boolean noTeam, String proofLink, String proofFileUrl) {
-		if ((type == OrganizationType.STUDENT_COUNCIL) != (councilLevel != null)) {
-			throw new IllegalArgumentException("학생회 세부 구분은 학생회에만, 반드시 지정해야 합니다.");
+		OrganizationScope scope, School school, boolean noTeam, String proofLink, String proofFileKey) {
+		return create(name, type, councilLevel, scope, school, noTeam, proofLink, proofFileKey, null);
+	}
+
+	// 학생회 세부 구분은 학생회에만 넣을 수 있고 학생회도 비워 둘 수 있음
+	public static Organization create(String name, OrganizationType type, CouncilLevel councilLevel,
+		OrganizationScope scope, School school, boolean noTeam, String proofLink, String proofFileKey, String email) {
+		requireValidKind(type, councilLevel, scope, school);
+		return new Organization(name, type, councilLevel, scope, school, noTeam, proofLink, proofFileKey, email);
+	}
+
+	// 미승인된 단체의 등록 정보를 고쳐 다시 심사 대기로 돌림. 이전 사유와 개설 안내 확인 시각은 지움
+	public void resubmit(String name, OrganizationType type, CouncilLevel councilLevel, OrganizationScope scope,
+		School school, String email, String proofLink, String proofFileKey) {
+		if (reviewStatus != ReviewStatus.REJECTED) {
+			throw new IllegalArgumentException("미승인된 단체만 다시 심사를 요청할 수 있습니다. 현재 상태: " + reviewStatus);
+		}
+		requireValidKind(type, councilLevel, scope, school);
+		this.name = name;
+		this.type = type;
+		this.councilLevel = councilLevel;
+		this.scope = scope;
+		this.school = school;
+		this.email = email;
+		this.proofLink = proofLink;
+		this.proofFileKey = proofFileKey;
+		this.reviewStatus = ReviewStatus.PENDING;
+		this.rejectReason = null;
+		this.approvalNoticeSeenAt = null;
+	}
+
+	// 승인된 단체만, 이미 봤으면 처음 본 시각을 그대로 둠
+	public void markApprovalNoticeSeen(LocalDateTime now) {
+		if (reviewStatus != ReviewStatus.APPROVED) {
+			throw new IllegalArgumentException("승인된 단체만 개설 완료 안내를 확인할 수 있습니다. 현재 상태: " + reviewStatus);
+		}
+		if (approvalNoticeSeenAt == null) {
+			// DB는 마이크로초까지만 저장해서, 응답 값과 다시 조회한 값이 같도록 미리 자름
+			this.approvalNoticeSeenAt = now.truncatedTo(ChronoUnit.MICROS);
+		}
+	}
+
+	public boolean isApproved() {
+		return reviewStatus == ReviewStatus.APPROVED;
+	}
+
+	public boolean isRejected() {
+		return reviewStatus == ReviewStatus.REJECTED;
+	}
+
+	private static void requireValidKind(OrganizationType type, CouncilLevel councilLevel, OrganizationScope scope,
+		School school) {
+		if (type != OrganizationType.STUDENT_COUNCIL && councilLevel != null) {
+			throw new IllegalArgumentException("학생회 세부 구분은 학생회에만 지정할 수 있습니다.");
 		}
 		if (scope == OrganizationScope.UNION && school != null) {
 			throw new IllegalArgumentException("연합 단체에는 학교를 지정할 수 없습니다.");
 		}
-		return new Organization(name, type, councilLevel, scope, school, noTeam, proofLink, proofFileUrl);
 	}
 
 	// fileKey를 저장 (updateOrganizationLogo 전용 입력 경로). 다른 purpose로 발급받은 키 재사용은 호출하는 쪽(OrganizationService)에서 막음

@@ -132,6 +132,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          # 직전 배포가 갱신한 매니페스트를 기준으로 태그만 변경
+          ref: develop
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
           persist-credentials: true

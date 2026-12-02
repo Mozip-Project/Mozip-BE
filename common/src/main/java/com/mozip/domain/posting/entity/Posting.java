@@ -79,6 +79,10 @@ public class Posting extends BaseEntity {
 	@Column(nullable = false)
 	private boolean allowOnLeave;
 
+	// 지원자 프로필 사진 필수 여부. true면 제출 시 지원서에 프로필 사진이 없으면 막음(ApplicationService)
+	@Column(nullable = false)
+	private boolean profilePhotoRequired;
+
 	// 지원 자격 직접 입력 (예: 1~3학년, 졸업 예정자 가능)
 	@Column(length = 200)
 	private String eligibilityNote;
@@ -94,14 +98,21 @@ public class Posting extends BaseEntity {
 
 	private LocalDateTime recruitEndAt;
 
+	// 단계가 실제로 넘어간 시각(advanceStatus가 채움). 지원자에게 미리 보여줄 예정일은 docResultScheduledAt/
+	// finalResultScheduledAt이 따로 있음
 	private LocalDateTime docResultAt;
 
 	private LocalDateTime finalResultAt;
 
+	// 공고 작성자가 입력하는 발표 예정일(안내용). 실제 단계 전환은 이 값과 무관하게 advanceStatus로 따로 함
+	private LocalDateTime docResultScheduledAt;
+
+	private LocalDateTime finalResultScheduledAt;
+
 	// 서류 결과를 확정한 시각, null = 미확정. PostingRepository.confirmDocResult(조건부 UPDATE)가 채움
 	private LocalDateTime docResultConfirmedAt;
 
-	// TODO(B 면접): decideFinalResult 메서드가 생기면 그쪽에서 채움. 지금은 컬럼만 둠
+	// 최종 결과를 확정한 시각, null = 미확정. PostingRepository.confirmFinalResult(조건부 UPDATE)가 채움
 	private LocalDateTime finalResultConfirmedAt;
 
 	private Integer interviewMinutes;
@@ -144,6 +155,7 @@ public class Posting extends BaseEntity {
 		this.noPosition = false;
 		this.allowEnrolled = true;
 		this.allowOnLeave = false;
+		this.profilePhotoRequired = false;
 		this.viewCount = 0;
 	}
 
@@ -168,6 +180,19 @@ public class Posting extends BaseEntity {
 		this.recruitStartAt = recruitStartAt;
 		this.recruitEndAt = recruitEndAt;
 		advanceDraftStep(1);
+	}
+
+	// 1단계: 지원자 프로필 사진 필수 여부. updateBasicStep과 별도 메서드로 둬서 이 필드만 바꾸는 호출(테스트 등)이
+	// 나머지 1단계 필드를 다시 채워 넣지 않아도 되게 함
+	public void changeProfilePhotoRequired(boolean profilePhotoRequired) {
+		this.profilePhotoRequired = profilePhotoRequired;
+	}
+
+	// 1단계: 발표 예정일. updateBasicStep과 별도 메서드로 둬서 이 필드만 바꾸는 호출이 나머지 1단계 필드를
+	// 다시 채워 넣지 않아도 되게 함(changeProfilePhotoRequired와 같은 이유)
+	public void changeResultSchedule(LocalDateTime docResultScheduledAt, LocalDateTime finalResultScheduledAt) {
+		this.docResultScheduledAt = docResultScheduledAt;
+		this.finalResultScheduledAt = finalResultScheduledAt;
 	}
 
 	// 2단계: 포지션 (Position 목록 자체는 리포지토리에서 통째로 교체)
@@ -195,6 +220,11 @@ public class Posting extends BaseEntity {
 		advanceDraftStep(4);
 	}
 
+	// 면접 질문 저장 때 같이 정함 (InterviewQuestion 목록은 리포지토리에서 통째로 교체). 작성 단계는 건드리지 않음
+	public void changeInterviewScorePerQuestion(boolean interviewScorePerQuestion) {
+		this.interviewScorePerQuestion = interviewScorePerQuestion;
+	}
+
 	// publishedAt/bumpedAt은 LocalDateTimeScalar가 서울 시각으로 저장한 recruitStartAt/recruitEndAt과 비교되므로,
 	// now도 호출하는 쪽(PostingService)에서 서울 시각 기준으로 넘겨받음 (closingSoon과 같은 이유)
 	public void publishNow(LocalDateTime now) {
@@ -207,8 +237,16 @@ public class Posting extends BaseEntity {
 		return status == PostingStatus.DRAFT;
 	}
 
+	public boolean isEnded() {
+		return status == PostingStatus.ENDED;
+	}
+
 	public boolean isDocResultConfirmed() {
 		return docResultConfirmedAt != null;
+	}
+
+	public boolean isFinalResultConfirmed() {
+		return finalResultConfirmedAt != null;
 	}
 
 	// advancePostingStatus에서 씀. DOC_RESULT_NOT_CONFIRMED 등 서비스 레벨 조건은 호출하는 쪽(PostingService)에서 끝내고 넘어옴.

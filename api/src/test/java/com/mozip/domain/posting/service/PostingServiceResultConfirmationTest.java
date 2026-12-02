@@ -39,8 +39,8 @@ import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
 
-// isDocResultConfirmed/isFinalResultConfirmed가 false인 경우를 목으로 뒤집어서 확인 (최종 결과는 아직 항상 true라
-// 실제로는 안 남). PostingServicePlanRequiredTest와 같은 방식
+// isDocResultConfirmed/isFinalResultConfirmed가 false인 경우를 목으로 뒤집어서 확인.
+// PostingServicePlanRequiredTest와 같은 방식
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @Transactional
@@ -125,7 +125,7 @@ class PostingServiceResultConfirmationTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -133,7 +133,7 @@ class PostingServiceResultConfirmationTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -141,7 +141,7 @@ class PostingServiceResultConfirmationTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null, null, null);
 	}
 
 }

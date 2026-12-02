@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -35,6 +36,7 @@ import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.interview.service.InterviewAvailabilityService;
 import com.mozip.domain.organization.service.OrganizationAccessChecker;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
@@ -45,8 +47,12 @@ import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
+import com.mozip.domain.school.entity.SchoolVerification;
+import com.mozip.domain.school.entity.SchoolVerificationMethod;
+import com.mozip.domain.school.repository.SchoolVerificationRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
+import com.mozip.global.common.ReviewStatus;
 import com.mozip.global.common.response.FieldErrorResponse;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
@@ -68,6 +74,7 @@ public class ApplicationService {
 	private final PositionRepository positionRepository;
 	private final QuestionRepository questionRepository;
 	private final UserRepository userRepository;
+	private final SchoolVerificationRepository schoolVerificationRepository;
 	private final InterviewAvailabilityService interviewAvailabilityService;
 	private final OrganizationAccessChecker organizationAccessChecker;
 	private final FileService fileService;
@@ -80,17 +87,24 @@ public class ApplicationService {
 		requireRecruiting(posting);
 		User user = findUser(userId);
 
-		Application application = findOrCreateDraft(posting, user);
+		Position position = resolvePosition(posting, input.positionId());
+		if (!posting.isNoPosition() && position == null) {
+			throw new BusinessException(ApplicationErrorCode.INVALID_INPUT, ApplicationInputReason.POSITION_REQUIRED)
+				.addContext("postingId", posting.getId());
+		}
+
+		// 같은 공고의 다른 포지션에는 별도 지원서로 지원할 수 있어, 지원서는 (공고, 포지션, 회원)으로 찾음
+		Application application = findOrCreateDraft(posting, position, user);
 		if (!application.isDraft()) {
 			throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.ALREADY_SUBMITTED)
 				.addContext("applicationId", application.getId());
 		}
 
-		Position position = resolvePosition(posting, input.positionId());
 		// 면접 없는 공고는 availableTimes를 받아도 저장하지 않음
 		List<LocalDateTime> availableTimes = posting.isHasInterview() && input.availableTimes() != null
 			? input.availableTimes() : List.of();
-		application.updateDraft(position, availableTimes);
+		String profileImageKey = resolveProfileImageKey(input.profileImageFileKey());
+		application.updateDraft(position, availableTimes, input.department(), input.grade(), profileImageKey);
 		replaceAnswers(application, posting, position, input.answers());
 
 		// 열려 있는 블록인지는 B의 InterviewAvailabilityService가 확인하고 저장함
@@ -100,19 +114,22 @@ public class ApplicationService {
 		return application;
 	}
 
-	// 동시에 같은 (posting, user)로 saveApplicationDraft가 들어오면 uk_applications_posting_id_user_id를 어겨
-	// DataIntegrityViolationException이 날 수 있음. 500 대신 재요청하면 되는 409로 바꿔서 던짐 (test.md)
-	private Application findOrCreateDraft(Posting posting, User user) {
-		return applicationRepository.findByPostingAndUser(posting, user)
-			.orElseGet(() -> {
-				try {
-					return applicationRepository.save(Application.create(posting, null, user));
-				} catch (DataIntegrityViolationException e) {
-					throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.CONCURRENT_SAVE)
-						.addContext("postingId", posting.getId())
-						.addContext("userId", user.getId());
-				}
-			});
+	// 동시에 같은 (posting, position, user)로 saveApplicationDraft가 들어오면 uk_applications_posting_position_user나
+	// uk_applications_posting_user_no_position을 어겨 DataIntegrityViolationException이 날 수 있음.
+	// 500 대신 재요청하면 되는 409로 바꿔서 던짐 (test.md)
+	private Application findOrCreateDraft(Posting posting, Position position, User user) {
+		Optional<Application> existing = position != null
+			? applicationRepository.findByPostingAndPositionAndUser(posting, position, user)
+			: applicationRepository.findByPostingAndPositionIsNullAndUser(posting, user);
+		return existing.orElseGet(() -> {
+			try {
+				return applicationRepository.save(Application.create(posting, position, user));
+			} catch (DataIntegrityViolationException e) {
+				throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.CONCURRENT_SAVE)
+					.addContext("postingId", posting.getId())
+					.addContext("userId", user.getId());
+			}
+		});
 	}
 
 	@Transactional
@@ -141,7 +158,7 @@ public class ApplicationService {
 
 		validateAnswers(application, posting);
 
-		application.submit(buildProfileSnapshot(user), LocalDateTime.now(clock));
+		application.submit(buildProfileSnapshot(user, application), LocalDateTime.now(clock));
 		return application;
 	}
 
@@ -248,7 +265,25 @@ public class ApplicationService {
 					.addContext("questionId", question.getId())
 					.addContext("url", a.url());
 			}
+			if (!isAllowedByQuestionOptions(question, a)) {
+				throw new BusinessException(CommonErrorCode.INVALID_INPUT, ApplicationInputReason.ATTACHMENT_TYPE_NOT_ALLOWED)
+					.addContext("questionId", question.getId())
+					.addContext("url", a.url());
+			}
 		}
+	}
+
+	// LINK는 문항이 acceptLink를 받을 때만, FILE은 acceptFile을 받고 fileKey 확장자가 문항의 fileTypes에 속할 때만 허용
+	private boolean isAllowedByQuestionOptions(Question question, AttachmentInput attachment) {
+		if (attachment.type() == AttachmentType.LINK) {
+			return Boolean.TRUE.equals(question.getAcceptLink());
+		}
+		if (!Boolean.TRUE.equals(question.getAcceptFile())) {
+			return false;
+		}
+		FileType fileType = FileType.fromExtension(attachment.url());
+		return fileType != null && question.getFileTypes() != null
+			&& question.getFileTypes().contains(fileType.name());
 	}
 
 	private boolean isHttpUrl(String url) {
@@ -263,6 +298,17 @@ public class ApplicationService {
 	// 발급 당시 purpose와 다른 fileKey가 들어오는 것을 막음 (예: 다른 purpose로 발급받은 키 재사용)
 	private boolean isAttachmentFileKey(String fileKey) {
 		return fileKey.startsWith(FilePurpose.APPLICATION_ATTACHMENT.keyPrefix() + "/");
+	}
+
+	// null(프로필 사진 없음)은 그대로 허용. 값이 있으면 PROFILE_IMAGE 용도로 발급받은 fileKey인지 확인
+	private String resolveProfileImageKey(String fileKey) {
+		if (fileKey == null) {
+			return null;
+		}
+		if (!fileKey.startsWith(FilePurpose.PROFILE_IMAGE.keyPrefix() + "/")) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("profileImageFileKey", fileKey);
+		}
+		return fileKey;
 	}
 
 	// 크기는 클라이언트가 신고한 값을 받지 않고 S3에 직접 물어봄. 업로드가 안 됐으면(NoSuchKey) 잘못된 첨부로 거절
@@ -307,6 +353,9 @@ public class ApplicationService {
 		// 면접 공고인데 saveApplicationDraft에서 availableTimes를 한 번도 안 골랐으면 제출 시점에 막음
 		if (posting.isHasInterview() && application.getAvailableTimes().isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("availableTimes", "면접 가능 시간을 선택해주세요."));
+		}
+		if (posting.isProfilePhotoRequired() && application.getProfileImageKey() == null) {
+			fieldErrors.add(new FieldErrorResponse("profileImage", "프로필 사진을 등록해주세요."));
 		}
 		if (!fieldErrors.isEmpty()) {
 			throw new BusinessException(ApplicationErrorCode.INVALID_INPUT).withFieldErrors(fieldErrors);
@@ -421,13 +470,26 @@ public class ApplicationService {
 		}
 	}
 
-	private String buildProfileSnapshot(User user) {
+	private String buildProfileSnapshot(User user, Application application) {
 		Map<String, Object> snapshot = new LinkedHashMap<>();
 		snapshot.put("name", user.getName());
 		snapshot.put("phone", user.getPhone());
-		// TODO(A 회원 프로필): 학과·학년·활동 경험은 User에 아직 필드가 없어서 뺌. 프로필 기능 추가되면 채움
+		snapshot.put("email", user.getContactEmail());
+		snapshot.put("schoolEmail", resolveSchoolEmail(user));
 		snapshot.put("school", user.getSchool() == null ? null : user.getSchool().getName());
+		snapshot.put("department", application.getDepartment());
+		snapshot.put("grade", application.getGrade() == null ? null : application.getGrade().name());
+		snapshot.put("profileImageKey", application.getProfileImageKey());
 		return objectMapper.writeValueAsString(snapshot);
+	}
+
+	// Me.schoolEmail과 같은 기준: 학교 메일 인증(SCHOOL_EMAIL, APPROVED)으로 인증한 가장 최근 메일. 없으면 null
+	private String resolveSchoolEmail(User user) {
+		return schoolVerificationRepository
+			.findTopByUserAndMethodAndStatusOrderByCreatedAtDesc(user, SchoolVerificationMethod.SCHOOL_EMAIL,
+				ReviewStatus.APPROVED)
+			.map(SchoolVerification::getEmail)
+			.orElse(null);
 	}
 
 	private Posting findPosting(Long postingId) {

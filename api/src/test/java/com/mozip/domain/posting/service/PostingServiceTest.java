@@ -24,13 +24,17 @@ import com.mozip.domain.organization.entity.CouncilLevel;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
+import com.mozip.domain.organization.entity.OrganizationField;
+import com.mozip.domain.organization.entity.OrganizationFieldTag;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
+import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
@@ -40,6 +44,7 @@ import com.mozip.domain.posting.dto.PostingPage;
 import com.mozip.domain.posting.dto.QuestionInput;
 import com.mozip.domain.posting.dto.QuestionOptionsInput;
 import com.mozip.domain.posting.entity.AssignRule;
+import com.mozip.domain.posting.entity.FileType;
 import com.mozip.domain.posting.entity.InterviewTimeRange;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
@@ -86,6 +91,9 @@ class PostingServiceTest {
 
 	@Autowired
 	private OrganizationRepository organizationRepository;
+
+	@Autowired
+	private OrganizationFieldTagRepository organizationFieldTagRepository;
 
 	@Autowired
 	private MemberRepository memberRepository;
@@ -149,6 +157,23 @@ class PostingServiceTest {
 		assertThat(updated.getTitle()).isEqualTo("제목1");
 		assertThat(updated.isNoPosition()).isFalse();
 		assertThat(updated.getDraftStep()).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("profilePhotoRequired는 기본값 false이고, 보내면 저장되며 보내지 않은 단계는 값을 유지한다")
+	void savesAndKeepsProfilePhotoRequired() {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("제목"));
+		assertThat(posting.isProfilePhotoRequired()).isFalse();
+
+		Posting updated = postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withProfilePhotoRequired(true));
+		assertThat(updated.isProfilePhotoRequired()).isTrue();
+
+		// 1단계를 안 건드리는 저장(positions)은 profilePhotoRequired를 그대로 유지해야 함
+		Posting afterPositions = postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		assertThat(afterPositions.isProfilePhotoRequired()).isTrue();
 	}
 
 	@Test
@@ -585,6 +610,131 @@ class PostingServiceTest {
 	}
 
 	@Test
+	@DisplayName("최종 결과 발표 예정일이 없으면 POSTING_400을 던진다")
+	void rejectsPublishingWithoutFinalResultScheduledAt() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		Posting posting = publishableDraft("제목", recruitEndAt, recruitEndAt.plusDays(3), null, false);
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("최종 결과 발표 예정일을 입력해주세요.");
+			});
+	}
+
+	@Test
+	@DisplayName("최종 결과 발표 예정일이 모집 종료보다 뒤가 아니면 POSTING_400을 던진다")
+	void rejectsPublishingWhenFinalResultScheduledAtNotAfterRecruitEnd() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		Posting posting = publishableDraft("제목", recruitEndAt, null, recruitEndAt, false);
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("최종 결과 발표 예정일은 모집 종료보다 뒤여야 해요.");
+			});
+	}
+
+	@Test
+	@DisplayName("비면접 공고는 서류 결과 발표 예정일이 없어도 게시된다")
+	void publishesNonInterviewPostingWithoutDocResultScheduledAt() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		Posting posting = publishableDraft("제목", recruitEndAt, null, recruitEndAt.plusDays(7), false);
+
+		Posting published = postingService.publish(operator.getId(), posting.getId());
+
+		assertThat(published.getStatus()).isEqualTo(PostingStatus.RECRUITING);
+		assertThat(published.getDocResultScheduledAt()).isNull();
+	}
+
+	@Test
+	@DisplayName("면접 공고는 서류 결과 발표 예정일이 없으면 POSTING_400을 던진다")
+	void rejectsPublishingInterviewPostingWithoutDocResultScheduledAt() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		Posting posting = publishableDraft("제목", recruitEndAt, null, recruitEndAt.plusDays(7), true);
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("서류 결과 발표 예정일을 입력해주세요.");
+			});
+	}
+
+	@Test
+	@DisplayName("서류 결과 발표 예정일이 모집 종료보다 뒤가 아니면 POSTING_400을 던진다")
+	void rejectsPublishingWhenDocResultScheduledAtNotAfterRecruitEnd() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		Posting posting = publishableDraft("제목", recruitEndAt, recruitEndAt, recruitEndAt.plusDays(7), true);
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("서류 결과 발표 예정일은 모집 종료보다 뒤여야 해요.");
+			});
+	}
+
+	@Test
+	@DisplayName("서류 결과 발표 예정일이 최종 결과 발표 예정일보다 뒤면 POSTING_400을 던진다")
+	void rejectsPublishingWhenDocResultScheduledAtNotBeforeFinalResultScheduledAt() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		LocalDateTime finalResultScheduledAt = recruitEndAt.plusDays(3);
+		Posting posting = publishableDraft("제목", recruitEndAt, finalResultScheduledAt.plusDays(1),
+			finalResultScheduledAt, true);
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("최종 결과 발표 예정일은 서류 결과 발표 예정일보다 뒤여야 해요.");
+			});
+	}
+
+	@Test
+	@DisplayName("면접 공고가 발표 예정일 조건을 모두 지키면 정상 게시되고 조회에 값이 담긴다")
+	void publishesInterviewPostingWithValidResultSchedule() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		LocalDateTime docResultScheduledAt = recruitEndAt.plusDays(3);
+		LocalDateTime finalResultScheduledAt = recruitEndAt.plusDays(10);
+		Posting posting = publishableDraft("제목", recruitEndAt, docResultScheduledAt, finalResultScheduledAt, true);
+
+		Posting published = postingService.publish(operator.getId(), posting.getId());
+
+		assertThat(published.getStatus()).isEqualTo(PostingStatus.RECRUITING);
+		assertThat(published.getDocResultScheduledAt()).isEqualTo(docResultScheduledAt);
+		assertThat(published.getFinalResultScheduledAt()).isEqualTo(finalResultScheduledAt);
+	}
+
+	@Test
+	@DisplayName("saveDraft에 발표 예정일을 안 보내면(null) 기존 값을 그대로 둔다")
+	void keepsExistingResultScheduleWhenOmitted() {
+		LocalDateTime recruitEndAt = LocalDateTime.now().plusDays(7);
+		LocalDateTime docResultScheduledAt = recruitEndAt.plusDays(3);
+		LocalDateTime finalResultScheduledAt = recruitEndAt.plusDays(7);
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("제목", recruitEndAt, docResultScheduledAt, finalResultScheduledAt));
+
+		Posting unchanged = postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withProfilePhotoRequired(true));
+
+		assertThat(unchanged.getDocResultScheduledAt()).isEqualTo(docResultScheduledAt);
+		assertThat(unchanged.getFinalResultScheduledAt()).isEqualTo(finalResultScheduledAt);
+	}
+
+	@Test
 	@DisplayName("이미 게시된 공고를 다시 게시하면 POSTING_409를 던진다")
 	void rejectsPublishingAlreadyPublished() {
 		Posting posting = publishablePosting("게시용 공고");
@@ -629,7 +779,7 @@ class PostingServiceTest {
 		// DRAFT는 안 보여야 함
 		postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("아직 비공개"));
 
-		PostingFilter filter = new PostingFilter("백엔드", null, null, null, null);
+		PostingFilter filter = new PostingFilter("백엔드", null, null, null, null, null, null);
 		PostingPage page = postingService.findList(filter, PostingSort.LATEST, 0, 10, null);
 
 		assertThat(page.items()).extracting(PostingCard::title).containsExactly("백엔드 모집");
@@ -662,13 +812,15 @@ class PostingServiceTest {
 	}
 
 	@Test
-	@DisplayName("organizationPostings는 운영진만 조회할 수 있고 draftStep을 포함한다")
+	@DisplayName("organizationPostings는 운영진만 조회할 수 있고 draftStep과 totalCount를 포함한다")
 	void organizationPostingsRequiresOperator() {
 		postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("단체 공고"));
 
-		List<Posting> result = postingService.findOrganizationPostings(operator.getId(), organization.getId(), null);
-		assertThat(result).hasSize(1);
-		assertThat(result.get(0).getDraftStep()).isEqualTo(1);
+		OrganizationPostings result = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
+			null);
+		assertThat(result.postings()).hasSize(1);
+		assertThat(result.postings().get(0).getDraftStep()).isEqualTo(1);
+		assertThat(result.totalCount()).isEqualTo(1);
 
 		assertThatThrownBy(
 			() -> postingService.findOrganizationPostings(other.getId(), organization.getId(), null))
@@ -694,14 +846,131 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(),
 			publishablePosting(councilElsewhere, "타교 학생회 모집", LocalDateTime.now().plusDays(7)).getId());
 
-		PostingPage bySchool = postingService.findList(new PostingFilter(null, schoolA.getId(), null, null, null),
+		PostingPage bySchool = postingService.findList(
+			new PostingFilter(null, schoolA.getId(), null, null, null, null, null),
 			PostingSort.LATEST, 0, 10, null);
 		assertThat(bySchool.items()).extracting(PostingCard::title).containsExactly("A동아리 모집");
 
 		PostingPage byType = postingService.findList(
-			new PostingFilter(null, null, List.of(OrganizationType.STUDENT_COUNCIL), null, null), PostingSort.LATEST,
-			0, 10, null);
+			new PostingFilter(null, null, null, List.of(OrganizationType.STUDENT_COUNCIL), null, null, null),
+			PostingSort.LATEST, 0, 10, null);
 		assertThat(byType.items()).extracting(PostingCard::title).containsExactly("타교 학생회 모집");
+	}
+
+	@Test
+	@DisplayName("postings는 scopes 필터가 적용된 결과만 반환하고, 여러 값은 OR로 묶인다")
+	void listsPostingsFilteredByScopes() {
+		School schoolA = schoolRepository.save(School.create("범위 테스트 대학 " + System.nanoTime(), null));
+		Organization campusOrg = organizationRepository.save(
+			Organization.create("교내 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, schoolA, true, null,
+				null));
+		Organization unionOrg = organizationRepository.save(
+			Organization.create("연합 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true, null,
+				null));
+		memberRepository.save(Member.create(campusOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(unionOrg, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(campusOrg, "교내 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(unionOrg, "연합 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage campusOnly = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.CAMPUS), null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(campusOnly.items()).extracting(PostingCard::title).containsExactly("교내 모집");
+
+		PostingPage unionOnly = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.UNION), null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(unionOnly.items()).extracting(PostingCard::title).containsExactly("연합 모집");
+
+		PostingPage both = postingService.findList(
+			new PostingFilter(null, null, List.of(OrganizationScope.CAMPUS, OrganizationScope.UNION), null, null,
+				null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(both.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("교내 모집", "연합 모집");
+
+		PostingPage none = postingService.findList(new PostingFilter(null, null, null, null, null, null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(none.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("교내 모집", "연합 모집");
+	}
+
+	@Test
+	@DisplayName("postings는 fields 필터가 적용된 결과만 반환하고, 분야가 여러 개인 단체는 한 번만, 분야가 없는 단체는 제외된다")
+	void listsPostingsFilteredByFields() {
+		Organization itOrg = organizationRepository.save(
+			Organization.create("IT 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(itOrg, OrganizationField.IT_DEV));
+		Organization multiFieldOrg = organizationRepository.save(
+			Organization.create("복수 분야 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(multiFieldOrg, OrganizationField.IT_DEV));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(multiFieldOrg, OrganizationField.DESIGN_MEDIA));
+		Organization noFieldOrg = organizationRepository.save(
+			Organization.create("분야 없는 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		memberRepository.save(Member.create(itOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(multiFieldOrg, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(noFieldOrg, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(itOrg, "IT 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(multiFieldOrg, "복수 분야 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(noFieldOrg, "분야 없는 단체 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage itOnly = postingService.findList(
+			new PostingFilter(null, null, null, null, List.of(OrganizationField.IT_DEV), null, null),
+			PostingSort.LATEST, 0, 10, null);
+		assertThat(itOnly.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("IT 단체 모집", "복수 분야 단체 모집");
+		assertThat(itOnly.totalCount()).isEqualTo(2);
+
+		PostingPage multiMatch = postingService.findList(
+			new PostingFilter(null, null, null, null,
+				List.of(OrganizationField.IT_DEV, OrganizationField.DESIGN_MEDIA), null, null),
+			PostingSort.LATEST, 0, 10, null);
+		// 분야가 여러 개 겹쳐도 한 번만 나옴 (exists 서브쿼리)
+		assertThat(multiMatch.items()).extracting(PostingCard::title)
+			.containsExactlyInAnyOrder("IT 단체 모집", "복수 분야 단체 모집");
+		assertThat(multiMatch.totalCount()).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("postings는 scopes, organizationTypes, fields를 함께 보내면 AND로, 기존 필터와도 AND로 묶인다")
+	void listsPostingsFilteredByCombinedFilters() {
+		Organization matching = organizationRepository.save(
+			Organization.create("조건 충족 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(matching, OrganizationField.IT_DEV));
+		Organization wrongScope = organizationRepository.save(
+			Organization.create("범위 다른 단체", OrganizationType.CLUB, null, OrganizationScope.UNION, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(wrongScope, OrganizationField.IT_DEV));
+		Organization wrongField = organizationRepository.save(
+			Organization.create("분야 다른 단체", OrganizationType.CLUB, null, OrganizationScope.CAMPUS, null, true, null,
+				null));
+		organizationFieldTagRepository.save(OrganizationFieldTag.create(wrongField, OrganizationField.DESIGN_MEDIA));
+		memberRepository.save(Member.create(matching, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(wrongScope, operator, null, MemberRole.REPRESENTATIVE));
+		memberRepository.save(Member.create(wrongField, operator, null, MemberRole.REPRESENTATIVE));
+		postingService.publish(operator.getId(),
+			publishablePosting(matching, "조건 충족 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(wrongScope, "범위 다른 모집", LocalDateTime.now().plusDays(7)).getId());
+		postingService.publish(operator.getId(),
+			publishablePosting(wrongField, "분야 다른 모집", LocalDateTime.now().plusDays(7)).getId());
+
+		PostingPage page = postingService.findList(
+			new PostingFilter("모집", null, List.of(OrganizationScope.CAMPUS), List.of(OrganizationType.CLUB),
+				List.of(OrganizationField.IT_DEV), null, null),
+			PostingSort.LATEST, 0, 10, null);
+
+		assertThat(page.items()).extracting(PostingCard::title).containsExactly("조건 충족 모집");
+		assertThat(page.totalCount()).isEqualTo(1);
 	}
 
 	@Test
@@ -713,7 +982,7 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(), interviewPosting.getId());
 		postingService.publish(operator.getId(), publishablePosting("면접 없는 모집").getId());
 
-		PostingPage page = postingService.findList(new PostingFilter(null, null, null, true, null),
+		PostingPage page = postingService.findList(new PostingFilter(null, null, null, null, null, true, null),
 			PostingSort.LATEST, 0, 10, null);
 
 		assertThat(page.items()).extracting(PostingCard::title).containsExactly("면접 있는 모집");
@@ -729,7 +998,7 @@ class PostingServiceTest {
 		postingService.publish(operator.getId(),
 			publishablePosting("마감 여유", seoulNow.plusDays(10)).getId());
 
-		PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, true),
+		PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, null, null, true),
 			PostingSort.LATEST, 0, 10, null);
 		assertThat(closingSoonOnly.items()).extracting(PostingCard::title).containsExactly("마감 임박");
 
@@ -757,7 +1026,7 @@ class PostingServiceTest {
 			postingService.publish(operator.getId(), stillSoon.getId());
 
 			// 버그가 있다면 now가 UTC 기준 LocalDateTime.now()(서울보다 9시간 느림)라서 5시간 전에 마감한 공고도 범위에 걸림
-			PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, true),
+			PostingPage closingSoonOnly = postingService.findList(new PostingFilter(null, null, null, null, null, null, true),
 				PostingSort.LATEST, 0, 10, null);
 			assertThat(closingSoonOnly.items()).extracting(PostingCard::title).containsExactly("마감 1시간 남음");
 		} finally {
@@ -800,16 +1069,27 @@ class PostingServiceTest {
 	}
 
 	@Test
-	@DisplayName("organizationPostings는 status를 넘기면 그 상태의 공고만 반환한다")
+	@DisplayName("organizationPostings는 status를 넘기면 그 상태의 공고만 반환하고, totalCount도 그 개수와 같다")
 	void organizationPostingsFiltersByStatus() {
 		Posting draft = postingService.saveDraft(operator.getId(), organization.getId(), null, basicInput("드래프트"));
 		Posting published = publishablePosting("게시됨");
 		postingService.publish(operator.getId(), published.getId());
 
-		List<Posting> draftsOnly = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
-			List.of(PostingStatus.DRAFT));
+		OrganizationPostings draftsOnly = postingService.findOrganizationPostings(operator.getId(),
+			organization.getId(), List.of(PostingStatus.DRAFT));
 
-		assertThat(draftsOnly).extracting(Posting::getId).containsExactly(draft.getId());
+		assertThat(draftsOnly.postings()).extracting(Posting::getId).containsExactly(draft.getId());
+		assertThat(draftsOnly.totalCount()).isEqualTo(1);
+	}
+
+	@Test
+	@DisplayName("organizationPostings는 그 status의 공고가 없으면 빈 목록과 totalCount 0을 반환한다")
+	void organizationPostingsReturnsZeroCountWhenEmpty() {
+		OrganizationPostings result = postingService.findOrganizationPostings(operator.getId(), organization.getId(),
+			List.of(PostingStatus.RECRUITING));
+
+		assertThat(result.postings()).isEmpty();
+		assertThat(result.totalCount()).isEqualTo(0);
 	}
 
 	@Test
@@ -840,10 +1120,75 @@ class PostingServiceTest {
 			basicInput("문항 테스트"));
 		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 			withQuestions(List.of(new QuestionInput(null, QuestionType.SINGLE_CHOICE, "선호 분야", null, true, null,
-				new QuestionOptionsInput(List.of("백엔드", "프론트"), null, null, null), 0))));
+				new QuestionOptionsInput(List.of("백엔드", "프론트"), null, null, null, null, null, null), 0))));
 
 		List<Question> questions = questionRepository.findAllByPostingOrderBySortOrder(posting);
 		assertThat(questions.get(0).getOptions().choices()).containsExactly("백엔드", "프론트");
+	}
+
+	@Test
+	@DisplayName("FILE_LINK 문항을 저장하면 acceptFile/acceptLink/fileTypes가 함께 저장된다")
+	void savesFileLinkQuestionOptions() {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("문항 테스트"));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "포트폴리오", null, true, null,
+				new QuestionOptionsInput(null, null, null, null, true, true, List.of(FileType.PDF, FileType.IMAGE)),
+				0))));
+
+		Question question = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
+		assertThat(question.getOptions().acceptFile()).isTrue();
+		assertThat(question.getOptions().acceptLink()).isTrue();
+		assertThat(question.getOptions().fileTypes()).containsExactly(FileType.PDF, FileType.IMAGE);
+	}
+
+	@Test
+	@DisplayName("FILE_LINK 문항이 파일/URL 둘 다 안 받으면 게시 시 POSTING_400을 던진다")
+	void rejectsPublishingFileLinkQuestionAcceptingNeither() {
+		Posting posting = publishablePosting("제목");
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "포트폴리오", null, true, null,
+				new QuestionOptionsInput(null, null, null, null, false, false, null), 0))));
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("파일 또는 URL 중 하나는 받아야 해요.");
+			});
+	}
+
+	@Test
+	@DisplayName("FILE_LINK 문항이 acceptFile인데 fileTypes가 없으면 게시 시 POSTING_400을 던진다")
+	void rejectsPublishingFileLinkQuestionAcceptingFileWithoutFileTypes() {
+		Posting posting = publishablePosting("제목");
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "포트폴리오", null, true, null,
+				new QuestionOptionsInput(null, null, null, null, true, false, null), 0))));
+
+		assertThatThrownBy(() -> postingService.publish(operator.getId(), posting.getId()))
+			.isInstanceOf(BusinessException.class)
+			.satisfies(e -> {
+				BusinessException ex = (BusinessException)e;
+				assertThat(ex.getErrorCode()).isEqualTo(PostingErrorCode.INVALID_INPUT);
+				assertThat(ex.getFieldErrors()).extracting(FieldErrorResponse::message)
+					.contains("허용할 파일 형식을 1개 이상 골라주세요.");
+			});
+	}
+
+	@Test
+	@DisplayName("FILE_LINK 문항이 URL만 받아도 게시된다")
+	void publishesFileLinkQuestionAcceptingLinkOnly() {
+		Posting posting = publishablePosting("제목");
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.FILE_LINK, "포트폴리오", null, true, null,
+				new QuestionOptionsInput(null, null, null, null, false, true, null), 0))));
+
+		Posting published = postingService.publish(operator.getId(), posting.getId());
+
+		assertThat(published.getStatus()).isEqualTo(PostingStatus.RECRUITING);
 	}
 
 	@Test
@@ -894,18 +1239,40 @@ class PostingServiceTest {
 	// 9 activityStartedOn, 10 activityEndedOn, 11 recruitStartAt, 12 recruitEndAt, 13 images,
 	// 14 noPosition, 15 positions, 16 hasInterview, 17 interviewMinutes, 18 breakMinutes,
 	// 19 assignRule, 20 maxApplicantsPerInterview, 21 maxParallelInterviews, 22 interviewTimeRanges,
-	// 23 docScorePerQuestion, 24 questions
+	// 23 docScorePerQuestion, 24 questions, 25 profilePhotoRequired
 	private PostingDraftInput basicInput(String title) {
 		return basicInput(title, LocalDateTime.now().plusDays(7));
 	}
 
 	private PostingDraftInput basicInput(String title, LocalDateTime recruitEndAt) {
+		return basicInput(title, recruitEndAt, recruitEndAt.plusDays(3), recruitEndAt.plusDays(7));
+	}
+
+	// 발표 예정일 검증 테스트용. docResultScheduledAt/finalResultScheduledAt을 직접 지정(null 허용)
+	private PostingDraftInput basicInput(String title, LocalDateTime recruitEndAt,
+		LocalDateTime docResultScheduledAt, LocalDateTime finalResultScheduledAt) {
 		return new PostingDraftInput(title, "본문", ArgumentValue.ofNullable("2026-2"),
 			ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"), true, false, null,
 			null, null, LocalDateTime.now(), recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, docResultScheduledAt, finalResultScheduledAt);
+	}
+
+	// 발표 예정일 검증 테스트용. 포지션/문항은 채워서 그 단계는 걸리지 않게 하고, hasInterview면 최소 설정으로 면접 단계도 채움
+	private Posting publishableDraft(String title, LocalDateTime recruitEndAt, LocalDateTime docResultScheduledAt,
+		LocalDateTime finalResultScheduledAt, boolean hasInterview) {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput(title, recruitEndAt, docResultScheduledAt, finalResultScheduledAt));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		if (hasInterview) {
+			postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+				withInterview(true, 20, 5, AssignRule.ALL_MEMBERS, null, null, null));
+		}
+		return posting;
 	}
 
 	private PostingDraftInput basicInput(String title, LocalDate activityStartedOn, LocalDate activityEndedOn,
@@ -916,7 +1283,9 @@ class PostingServiceTest {
 			recruitEndAt, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null,
+			recruitEndAt == null ? null : recruitEndAt.plusDays(3),
+			recruitEndAt == null ? null : recruitEndAt.plusDays(7));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -924,7 +1293,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withEligibilityNote(ArgumentValue<String> eligibilityNote) {
@@ -932,7 +1301,15 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
+	}
+
+	private PostingDraftInput withProfilePhotoRequired(boolean profilePhotoRequired) {
+		return new PostingDraftInput(null, null, null, null, null, null, null, null,
+			null, null, null, null, null,
+			null, null,
+			null, null, null, null, null, null, null,
+			null, null, profilePhotoRequired, null, null);
 	}
 
 	private PostingDraftInput withNoPosition(boolean noPosition) {
@@ -940,7 +1317,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			noPosition, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(List<QuestionInput> questions) {
@@ -948,7 +1325,7 @@ class PostingServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			true, questions);
+			true, questions, null, null, null);
 	}
 
 	private PostingDraftInput withImages(List<PostingImageInput> images) {
@@ -956,7 +1333,7 @@ class PostingServiceTest {
 			null, null, null, null, images,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withInterview(Boolean hasInterview,
@@ -967,7 +1344,7 @@ class PostingServiceTest {
 			null, null,
 			hasInterview, interviewMinutes, breakMinutes, assignRule, maxApplicantsPerInterview,
 			maxParallelInterviews, interviewTimeRanges,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	@Test
@@ -984,6 +1361,8 @@ class PostingServiceTest {
 			PostingStatus.DOC_RESULT_NOTICE);
 		assertThat(docResultNotice.getStatus()).isEqualTo(PostingStatus.DOC_RESULT_NOTICE);
 		assertThat(docResultNotice.getDocResultAt()).isNotNull();
+		// 최종 결과도 확정해야 FINAL_RESULT로 넘어감
+		postingRepository.confirmFinalResult(posting.getId(), LocalDateTime.now());
 		Posting finalResult = postingService.advanceStatus(operator.getId(), posting.getId(),
 			PostingStatus.FINAL_RESULT);
 		assertThat(finalResult.getStatus()).isEqualTo(PostingStatus.FINAL_RESULT);

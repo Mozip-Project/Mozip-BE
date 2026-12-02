@@ -1,6 +1,7 @@
 package com.mozip.domain.organization.controller;
 
 import java.security.Principal;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
+import com.mozip.domain.organization.dto.ResubmitOrganizationInput;
 import com.mozip.domain.organization.dto.TeamInput;
 import com.mozip.domain.organization.dto.UpdateOrganizationInput;
 import com.mozip.domain.organization.entity.Invitation;
@@ -35,14 +37,18 @@ import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationFieldTagRepository;
 import com.mozip.domain.organization.repository.OrganizationKeywordRepository;
 import com.mozip.domain.organization.repository.OrganizationLinkRepository;
+import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.organization.service.InvitationService;
 import com.mozip.domain.organization.service.InviteProperties;
 import com.mozip.domain.organization.service.MemberService;
+import com.mozip.domain.organization.service.OrganizationEmailVerificationService;
 import com.mozip.domain.organization.service.OrganizationService;
 import com.mozip.domain.organization.service.RepresentativeTransferService;
 import com.mozip.domain.organization.service.TeamService;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.school.entity.School;
+import com.mozip.domain.school.repository.SchoolRepository;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 import com.mozip.global.security.AuthUser;
@@ -55,6 +61,7 @@ import lombok.RequiredArgsConstructor;
 public class OrganizationGraphqlController {
 
 	private final OrganizationService organizationService;
+	private final OrganizationEmailVerificationService emailVerificationService;
 	private final MemberService memberService;
 	private final InvitationService invitationService;
 	private final TeamService teamService;
@@ -65,6 +72,8 @@ public class OrganizationGraphqlController {
 	private final OrganizationKeywordRepository keywordRepository;
 	private final OrganizationFieldTagRepository fieldTagRepository;
 	private final OrganizationLinkRepository linkRepository;
+	private final OrganizationRepository organizationRepository;
+	private final SchoolRepository schoolRepository;
 	private final FileService fileService;
 
 	@MutationMapping
@@ -77,6 +86,33 @@ public class OrganizationGraphqlController {
 	public Organization createOrganization(@Argument @Valid CreateOrganizationInput input,
 		@AuthenticationPrincipal AuthUser authUser) {
 		return organizationService.createOrganization(authUser.userId(), input);
+	}
+
+	@QueryMapping
+	public boolean organizationNameAvailable(@Argument String name) {
+		return organizationService.isNameAvailable(name);
+	}
+
+	@MutationMapping
+	public boolean requestOrganizationEmailVerification(@Argument String email) {
+		return emailVerificationService.request(email);
+	}
+
+	@MutationMapping
+	public boolean verifyOrganizationEmail(@Argument String email, @Argument String code) {
+		return emailVerificationService.verify(email, code);
+	}
+
+	@MutationMapping
+	public Organization resubmitOrganization(@Argument Long id, @Argument @Valid ResubmitOrganizationInput input,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.resubmitOrganization(authUser.userId(), id, input);
+	}
+
+	@MutationMapping
+	public Organization markApprovalNoticeSeen(@Argument Long organizationId,
+		@AuthenticationPrincipal AuthUser authUser) {
+		return organizationService.markApprovalNoticeSeen(authUser.userId(), organizationId);
 	}
 
 	@MutationMapping
@@ -184,6 +220,31 @@ public class OrganizationGraphqlController {
 		return organization.getLogoUrl() == null ? null : fileService.presignGet(organization.getLogoUrl());
 	}
 
+	// 공고, 지원서 등에서 단체만 배치 조회한 경우에도 학교를 별도로 묶어 읽음
+	@BatchMapping(typeName = "Organization", field = "school")
+	public Map<Organization, School> school(List<Organization> organizations) {
+		List<Long> schoolIds = organizations.stream().filter(organization -> organization.getSchool() != null)
+			.map(organization -> organization.getSchool().getId()).distinct().toList();
+		Map<Long, School> schools = schoolRepository.findAllById(schoolIds).stream()
+			.collect(Collectors.toMap(School::getId, Function.identity()));
+		return organizations.stream().filter(organization -> organization.getSchool() != null)
+			.collect(Collectors.toMap(Function.identity(), organization -> schools.get(organization.getSchool().getId())));
+	}
+
+	@BatchMapping(typeName = "OrganizationSummary", field = "school")
+	public Map<Organization, School> summarySchool(List<Organization> organizations) {
+		return school(organizations);
+	}
+
+	@BatchMapping(typeName = "Team", field = "organization")
+	public Map<Team, Organization> teamOrganization(List<Team> teams) {
+		List<Long> organizationIds = teams.stream().map(team -> team.getOrganization().getId()).distinct().toList();
+		Map<Long, Organization> organizations = organizationRepository.findAllById(organizationIds).stream()
+			.collect(Collectors.toMap(Organization::getId, Function.identity()));
+		return teams.stream().collect(Collectors.toMap(Function.identity(),
+			team -> organizations.get(team.getOrganization().getId())));
+	}
+
 	@BatchMapping(typeName = "Organization")
 	public Map<Organization, List<Team>> teams(List<Organization> organizations) {
 		return groupByOrganization(organizations, teamRepository.findAllByOrganizationInOrderBySortOrderAscIdAsc(organizations),
@@ -228,7 +289,18 @@ public class OrganizationGraphqlController {
 
 	@BatchMapping(typeName = "Organization")
 	public Map<Organization, String> proofFileUrl(List<Organization> organizations, Principal principal) {
-		return manageableOnly(organizations, principal, Organization::getProofFileUrl);
+		return manageableOnly(organizations, principal, this::resolveProofFileUrl);
+	}
+
+	// proofFileKey가 있으면 presigned GET URL로 변환, 없으면(예전 데이터) 저장된 URL을 그대로 반환
+	private String resolveProofFileUrl(Organization organization) {
+		String fileKey = organization.getProofFileKey();
+		return fileKey == null ? organization.getProofFileUrl() : fileService.presignGet(fileKey);
+	}
+
+	@BatchMapping(typeName = "Organization", field = "proofFileKey")
+	public Map<Organization, String> proofFileKey(List<Organization> organizations, Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getProofFileKey);
 	}
 
 	// 미승인 사유도 소속 운영진에게만 보이고 그 외에는 null
@@ -237,13 +309,20 @@ public class OrganizationGraphqlController {
 		return manageableOnly(organizations, principal, Organization::getRejectReason);
 	}
 
+	// 개설 완료 안내 확인 시각도 소속 운영진에게만 보이고 그 외에는 null
+	@BatchMapping(typeName = "Organization")
+	public Map<Organization, LocalDateTime> approvalNoticeSeenAt(List<Organization> organizations,
+		Principal principal) {
+		return manageableOnly(organizations, principal, Organization::getApprovalNoticeSeenAt);
+	}
+
 	// 값이 null이면 Map에서 빼서 null로 응답
-	private Map<Organization, String> manageableOnly(List<Organization> organizations, Principal principal,
-		Function<Organization, String> field) {
+	private <T> Map<Organization, T> manageableOnly(List<Organization> organizations, Principal principal,
+		Function<Organization, T> field) {
 		Set<Long> manageable = organizationService.getManageableOrganizationIds(userId(principal), organizations);
-		Map<Organization, String> result = new LinkedHashMap<>();
+		Map<Organization, T> result = new LinkedHashMap<>();
 		for (Organization organization : organizations) {
-			String value = field.apply(organization);
+			T value = field.apply(organization);
 			if (manageable.contains(organization.getId()) && value != null) {
 				result.put(organization, value);
 			}

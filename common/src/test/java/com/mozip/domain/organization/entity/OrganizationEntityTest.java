@@ -30,20 +30,68 @@ class OrganizationEntityTest {
 	}
 
 	@Test
-	@DisplayName("학생회는 세부 구분이 필수고, 그 외 단체에는 세부 구분을 지정할 수 없다")
+	@DisplayName("학생회는 세부 구분을 비워 둘 수 있고, 그 외 단체에는 세부 구분을 지정할 수 없다")
 	void councilLevel() {
-		assertThatThrownBy(() -> Organization.create("총학", OrganizationType.STUDENT_COUNCIL, null,
-			OrganizationScope.CAMPUS, school, false, null, null))
-			.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> Organization.create("동아리", OrganizationType.CLUB, CouncilLevel.COLLEGE,
 			OrganizationScope.CAMPUS, school, false, null, null))
 			.isInstanceOf(IllegalArgumentException.class);
 
 		Organization council = Organization.create("총학", OrganizationType.STUDENT_COUNCIL, CouncilLevel.UNIVERSITY,
 			OrganizationScope.CAMPUS, school, false, null, null);
+		Organization noLevel = Organization.create("학생회", OrganizationType.STUDENT_COUNCIL, null,
+			OrganizationScope.CAMPUS, school, false, null, null);
 
 		assertThat(council.getCouncilLevel()).isEqualTo(CouncilLevel.UNIVERSITY);
 		assertThat(council.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+		assertThat(noLevel.getCouncilLevel()).isNull();
+	}
+
+	@Test
+	@DisplayName("미승인된 단체를 다시 등록하면 정보가 바뀌고 PENDING이 되며 이전 사유는 지워진다")
+	void resubmit() {
+		Organization organization = campus(false);
+		organization.reject("증빙 자료가 확인되지 않습니다.");
+
+		organization.resubmit("새 이름", OrganizationType.ACADEMIC, null, OrganizationScope.UNION, null,
+			"new@example.com", "https://example.com/proof", null);
+
+		assertThat(organization.getReviewStatus()).isEqualTo(ReviewStatus.PENDING);
+		assertThat(organization.getRejectReason()).isNull();
+		assertThat(organization.getName()).isEqualTo("새 이름");
+		assertThat(organization.getType()).isEqualTo(OrganizationType.ACADEMIC);
+		assertThat(organization.getSchool()).isNull();
+		assertThat(organization.getEmail()).isEqualTo("new@example.com");
+		assertThat(organization.getProofLink()).isEqualTo("https://example.com/proof");
+	}
+
+	@Test
+	@DisplayName("미승인 상태가 아니면 다시 등록할 수 없고, 연합 단체에 학교를 넣어도 거부한다")
+	void resubmitRejected() {
+		Organization pending = campus(false);
+		Organization rejected = campus(false);
+		rejected.reject("사유");
+
+		assertThatThrownBy(() -> pending.resubmit("이름", OrganizationType.CLUB, null, OrganizationScope.CAMPUS,
+			school, "a@example.com", null, null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> rejected.resubmit("이름", OrganizationType.CLUB, null, OrganizationScope.UNION,
+			school, "a@example.com", null, null)).isInstanceOf(IllegalArgumentException.class);
+		assertThat(rejected.getReviewStatus()).isEqualTo(ReviewStatus.REJECTED);
+	}
+
+	@Test
+	@DisplayName("개설 완료 안내 확인은 승인된 단체만 가능하고 처음 본 시각을 유지한다")
+	void markApprovalNoticeSeen() {
+		Organization organization = campus(false);
+		LocalDateTime first = LocalDateTime.of(2026, 12, 1, 10, 0);
+
+		assertThatThrownBy(() -> organization.markApprovalNoticeSeen(first))
+			.isInstanceOf(IllegalArgumentException.class);
+
+		organization.approve();
+		organization.markApprovalNoticeSeen(first);
+		organization.markApprovalNoticeSeen(first.plusDays(1));
+
+		assertThat(organization.getApprovalNoticeSeenAt()).isEqualTo(first);
 	}
 
 	@Test

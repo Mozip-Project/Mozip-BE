@@ -16,15 +16,21 @@ data:
   # 이 버킷에 접근하는 IAM 사용자(secret-dev의 AWS_ACCESS_KEY_ID)에 s3:PutObject, s3:GetObject 권한 필요
   S3_BUCKET: "mozip-dev-assets"
   AWS_REGION: "ap-northeast-2"
-  # worker에서만 씀. SES 준비(샌드박스 해제, 도메인 identity) 전에는 logging으로 둠
-  MAIL_PROVIDER: "logging"
+  # worker에서만 씀. dev 자격 증명으로 noreply@mo-zip.com 발송 확인 (#137)
+  MAIL_PROVIDER: "ses"
   MAIL_SENDER_ADDRESS: "noreply@mo-zip.com"
   MAIL_SENDER_NAME: "모집"
+  # worker에서만 씀. dev용 SOLAPI 계정으로 발송 확인 중 (#143). 발신번호는 실제 등록된 번호로 교체 필요
+  SMS_PROVIDER: "solapi"
+  SOLAPI_SENDER_NUMBER: "01047637315"
   # 단체 생성 심사 디스코드 연동. 공개키와 허용 역할/사용자를 채운 뒤 true로 바꾼다 (봇 토큰은 mozip-secret의 DISCORD_BOT_TOKEN)
   DISCORD_ENABLED: "true"
   # 디스코드 개발자 콘솔 General Information의 Public Key. 비면 Interactions 요청은 전부 401
-  DISCORD_PUBLIC_KEY: "2185bc385604d757e2be9caf7742561a3bb38bca38ca1bdc7729cc129a62c09d"
+  DISCORD_PUBLIC_KEY: "86daae8ae5045921d9f6806b4a9e52c7ea6835299a90a4275a81d7ac4fa59472"
   DISCORD_REVIEW_CHANNEL_ID: "1574977073104162938"
+  DISCORD_REPORT_CHANNEL_ID: "1577688268743512085"
   # 승인/미승인 버튼을 누를 수 있는 역할 id와 사용자 id (콤마로 여러 개). 둘 다 비면 아무도 못 누른다
   DISCORD_ALLOWED_ROLE_IDS: "1563426045573468160"
   DISCORD_ALLOWED_USER_IDS: ""
+  # 메시지 접두어와 버튼 custom_id에 넣는 환경 이름 (dev와 운영이 같은 봇, 채널을 씀)
+  DISCORD_ENVIRONMENT: "dev"

@@ -24,6 +24,7 @@ enum QuestionType {
     SINGLE_CHOICE
     MULTI_CHOICE
     FILE_LINK
+    "행 단위 입력. 활동 경험 문항도 별도 유형 없이 이걸로 표현함 (options.columns/maxRows 참고)"
     TABLE
 }
 
@@ -58,6 +59,8 @@ type Posting {
     allowEnrolled: Boolean!
     "지원 자격: 휴학생"
     allowOnLeave: Boolean!
+    "지원자 프로필 사진 필수 여부. true면 제출 시 프로필 사진이 없으면 APPLICATION_400(fieldErrors)"
+    profilePhotoRequired: Boolean!
     "지원 자격 직접 입력 (예: 1~3학년, 졸업 예정자 가능)"
     eligibilityNote: String
     "활동 기간 시작 월 (1일)"
@@ -69,9 +72,14 @@ type Posting {
     "지원 접수 시작, 게시 후 이 시각 전까지는 공고만 보이고 지원 불가"
     recruitStartAt: DateTime
     recruitEndAt: DateTime
-    "서류 결과 / 면접 일정 안내일"
+    "서류 평가 단계로 실제 넘어간 시각 (advanceStatus가 채움). 지원자에게 안내하는 예정일은 docResultScheduledAt"
     docResultAt: DateTime
+    "최종 결과 단계로 실제 넘어간 시각 (advanceStatus가 채움). 지원자에게 안내하는 예정일은 finalResultScheduledAt"
     finalResultAt: DateTime
+    "서류 결과 발표 예정일(안내용). 면접 공고는 게시 시 필수"
+    docResultScheduledAt: DateTime
+    "최종 결과 발표 예정일(안내용). 게시 시 필수"
+    finalResultScheduledAt: DateTime
     "서류 평가 결과 확정 시각, null = 확정 전"
     docResultConfirmedAt: DateTime
     "면접 평가 결과 확정 시각, null = 확정 전"
@@ -92,9 +100,12 @@ type Posting {
     viewCount: Int!
     "최신순 정렬 기준 (게시, UP 시 갱신)"
     bumpedAt: DateTime
+    "지원한 사람 수 (제출된 지원서 기준, 여러 포지션에 지원해도 1명). 그 공고 단체 운영진에게만 보이고 그 외에는 null"
+    applicationCount: Int
     images: [PostingImage!]!
     positions: [Position!]!
     questions: [Question!]!
+    "면접 질문, 공고 단체 운영진에게만 보이고 그 외에는 빈 배열"
     interviewQuestions: [InterviewQuestion!]!
     interviewTimeRanges: [InterviewTimeRange!]!
     createdAt: DateTime!
@@ -141,12 +152,26 @@ type Question {
 type QuestionOptions {
     "SINGLE_CHOICE / MULTI_CHOICE 보기"
     choices: [String!]
-    "TABLE 열 이름"
+    "TABLE 열 이름. 활동 경험이면 켠 입력 항목 이름 (예: [\"활동명\", \"활동 기간\", \"역할\", \"주요 성과\"])"
     columns: [String!]
-    "TABLE 최대 행"
+    "TABLE 최대 행. 활동 경험 기본값은 3"
     maxRows: Int
     "FILE_LINK 최대 개수"
     maxFiles: Int
+    "FILE_LINK 파일 업로드 받기"
+    acceptFile: Boolean
+    "FILE_LINK URL 링크 받기"
+    acceptLink: Boolean
+    "FILE_LINK 허용 파일 형식"
+    fileTypes: [FileType!]
+}
+
+"FILE_LINK 문항이 파일로 받을 수 있는 형식"
+enum FileType {
+    PDF
+    IMAGE
+    PPT
+    MP4
 }
 
 "면접 질문"
@@ -195,6 +220,14 @@ type PostingPage {
     hasNext: Boolean!
 }
 
+"운영진 홈의 단체 공고 목록과 개수"
+type OrganizationPostings {
+    "status 인자로 거른 공고 목록 (draftStep 포함)"
+    postings: [Posting!]!
+    "status 인자로 거른 공고 개수"
+    totalCount: Int!
+}
+
 "내가 스크랩한 공고 목록 페이지"
 type ScrapPage {
     items: [Posting!]!
@@ -220,13 +253,16 @@ enum PostingSort {
     POPULAR
 }
 
-"모집 중 공고 목록 필터"
+"모집 중 공고 목록 필터. 같은 필터 안의 값은 OR, 필터끼리는 AND. null 또는 빈 배열이면 전체"
 input PostingFilter {
     keyword: String
     schoolId: ID
+    "공고 범위. CAMPUS = 교내, UNION = 연합"
+    scopes: [OrganizationScope!]
+    "활동 유형. CLUB = 동아리, ACADEMIC = 학회, STUDENT_COUNCIL = 학생회"
     organizationTypes: [OrganizationType!]
-    "TODO: 기준 데이터가 아직 없어 받기만 하고 적용하지 않음"
-    fields: [String!]
+    "활동 분야. 단체 분야 중 하나라도 포함되면 표시"
+    fields: [OrganizationField!]
     hasInterview: Boolean
     "마감 3일 이내"
     closingSoon: Boolean
@@ -267,11 +303,18 @@ input PositionInput {
 "해당 유형 값만 채움"
 input QuestionOptionsInput {
     choices: [String!]
+    "TABLE 열 이름. 활동 경험이면 켠 입력 항목 이름"
     columns: [String!]
-    "1 이상"
+    "1 이상. 활동 경험 기본값은 3"
     maxRows: Int
     "1 이상"
     maxFiles: Int
+    "FILE_LINK 파일 업로드 받기. acceptFile/acceptLink 중 하나는 true여야 함"
+    acceptFile: Boolean
+    "FILE_LINK URL 링크 받기"
+    acceptLink: Boolean
+    "acceptFile이 true면 1개 이상 필요"
+    fileTypes: [FileType!]
 }
 
 input QuestionInput {
@@ -316,6 +359,8 @@ input PostingDraftInput {
     fee: String
     allowEnrolled: Boolean
     allowOnLeave: Boolean
+    "지원자 프로필 사진 필수 여부"
+    profilePhotoRequired: Boolean
     "최대 200자. 생략 = 기존 값 유지, null = 지움"
     eligibilityNote: String
     "생략 = 기존 값 유지, null = 지움"
@@ -324,6 +369,10 @@ input PostingDraftInput {
     activityEndedOn: Date
     recruitStartAt: DateTime
     recruitEndAt: DateTime
+    "서류 결과 발표 예정일(안내용). 생략/null = 기존 값 유지 (recruitStartAt/recruitEndAt과 같은 방식, 지울 수는 없음)"
+    docResultScheduledAt: DateTime
+    "최종 결과 발표 예정일(안내용). 생략/null = 기존 값 유지"
+    finalResultScheduledAt: DateTime
     "최대 5장"
     images: [PostingImageInput!]
 
@@ -354,8 +403,8 @@ extend type Query {
     posting(id: ID!): Posting! @public
     "모집 중(RECRUITING) 공고 카드 목록"
     postings(filter: PostingFilter, sort: PostingSort = LATEST, page: Int = 0, size: Int = 20): PostingPage! @public
-    "운영진 홈의 단체 공고 목록 (draftStep 포함). COMMON_403이면 그 단체 운영진이 아님"
-    organizationPostings(organizationId: ID!, status: [PostingStatus!]): [Posting!]!
+    "운영진 홈의 단체 공고 목록과 개수 (draftStep 포함). COMMON_403이면 그 단체 운영진이 아님"
+    organizationPostings(organizationId: ID!, status: [PostingStatus!]): OrganizationPostings!
     "내가 스크랩한 공고 목록. 마감된 공고도 포함"
     myScraps(page: Int = 0, size: Int = 20): ScrapPage!
 }
@@ -373,6 +422,15 @@ extend type Mutation {
     단체 이용권이 없으면 ORG_402
     """
     publishPosting(id: ID!): Posting!
+    """
+    게시된 공고(RECRUITING ~ FINAL_RESULT) 수정. 상태는 그대로 유지함.
+    input은 savePostingDraft와 같은 타입이지만 1단계(기본 정보)와 2단계(모집 일정, 발표 예정일 포함)만 반영함.
+    positions/hasInterview/questions는 보내도 무시함(포지션·면접·문항은 제출된 지원서와 얽혀 있어 범위 밖).
+    저장 전에 publishPosting과 같은 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨).
+    DRAFT면 POSTING_409(reason: NOT_PUBLISHED), ENDED면 POSTING_409(reason: POSTING_ENDED).
+    이미 지난 recruitStartAt을 바꾸거나 recruitEndAt을 지난 시각으로 바꾸면 COMMON_400
+    """
+    updatePosting(id: ID!, input: PostingDraftInput!): Posting!
     """
     공고 진행 단계를 정해진 순서로만 한 단계 전환하거나, DRAFT로 되돌림.
     RECRUITING -> DOC_REVIEW -> DOC_RESULT_NOTICE -> (비면접은 건너뜀) INTERVIEW -> FINAL_RESULT -> ENDED.

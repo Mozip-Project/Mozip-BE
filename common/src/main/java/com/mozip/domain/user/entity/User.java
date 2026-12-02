@@ -61,6 +61,11 @@ public class User extends BaseEntity {
 	@Column(nullable = false)
 	private boolean marketingAgreed;
 
+	// marketingAgreed 동의 또는 철회 시각. 가입 시엔 termsAgreedAt과 같은 값, 이후 updateNotificationSettings로 값이
+	// 바뀔 때만 갱신(정보통신망법상 처리 일자를 알려야 함)
+	@Column(nullable = false)
+	private LocalDateTime marketingAgreedAt;
+
 	@Column(nullable = false)
 	private LocalDateTime termsAgreedAt;
 
@@ -71,7 +76,9 @@ public class User extends BaseEntity {
 	@Column(length = 100)
 	private String department;
 
-	private Integer grade;
+	@Enumerated(EnumType.STRING)
+	@Column(length = 30)
+	private Grade grade;
 
 	@Column(length = 100)
 	private String contactEmail;
@@ -97,6 +104,7 @@ public class User extends BaseEntity {
 		this.status = UserStatus.ACTIVE;
 		this.lastRole = lastRole;
 		this.marketingAgreed = marketingAgreed;
+		this.marketingAgreedAt = termsAgreedAt;
 		this.termsAgreedAt = termsAgreedAt;
 		this.notifyResult = true;
 		this.notifyScrap = true;
@@ -107,6 +115,14 @@ public class User extends BaseEntity {
 	public static User create(String phone, String encodedPassword, String name, boolean marketingAgreed,
 		LocalDateTime termsAgreedAt) {
 		return of(phone, encodedPassword, name, Authority.USER, Role.APPLICANT, marketingAgreed, termsAgreedAt);
+	}
+
+	// 가입 폼에서 프로필 사진을 먼저 올린 경우. profileImageUrl은 로그인 없이 발급받은 PROFILE_IMAGE presigned URL의 fileKey (#147)
+	public static User create(String phone, String encodedPassword, String name, boolean marketingAgreed,
+		LocalDateTime termsAgreedAt, String profileImageUrl) {
+		User user = create(phone, encodedPassword, name, marketingAgreed, termsAgreedAt);
+		user.profileImageUrl = profileImageUrl;
+		return user;
 	}
 
 	// 권한과 역할을 지정해 생성 (관리자 등록, 개발용 회원 등 가입 흐름 밖에서 사용)
@@ -126,10 +142,16 @@ public class User extends BaseEntity {
 		}
 	}
 
-	public void updateNotificationSettings(boolean notifyResult, boolean notifyScrap, boolean notifyOperator) {
+	// marketingAgreed가 실제로 바뀔 때만 marketingAgreedAt(동의/철회 시각)도 같이 갱신
+	public void updateNotificationSettings(boolean notifyResult, boolean notifyScrap, boolean notifyOperator,
+		boolean marketingAgreed, LocalDateTime now) {
 		this.notifyResult = notifyResult;
 		this.notifyScrap = notifyScrap;
 		this.notifyOperator = notifyOperator;
+		if (this.marketingAgreed != marketingAgreed) {
+			this.marketingAgreed = marketingAgreed;
+			this.marketingAgreedAt = now;
+		}
 	}
 
 	// 지원자/운영진 홈 전환
@@ -143,6 +165,30 @@ public class User extends BaseEntity {
 
 	public boolean isSchoolVerified() {
 		return school != null;
+	}
+
+	// 넘긴 값으로 그대로 덮어씀. null이면 그 필드는 바꾸지 않는 처리는 UserService가 현재 값과 합쳐 호출하기 전에 끝냄
+	public void updateProfile(String name, String profileImageUrl, String department, Grade grade,
+		String contactEmail) {
+		this.name = name;
+		this.profileImageUrl = profileImageUrl;
+		this.department = department;
+		this.grade = grade;
+		this.contactEmail = contactEmail;
+	}
+
+	// 비밀번호는 암호화한 값으로 전달
+	public void changePassword(String encodedPassword) {
+		this.password = encodedPassword;
+	}
+
+	// 로그인 ID도 이 값으로 바뀜. verifyPhoneChange로 인증을 끝낸 번호여야 함
+	public void changePhone(String phone) {
+		this.phone = phone;
+	}
+
+	public void withdraw() {
+		this.status = UserStatus.WITHDRAWN;
 	}
 
 }

@@ -1,5 +1,6 @@
 package com.mozip.domain.notification.service;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -116,12 +117,15 @@ public class NotificationService {
 		notifications.forEach(Notification::markRead);
 	}
 
+	// marketingAgreed가 null이면 기존 값 유지. 값이 실제로 바뀔 때만 marketingAgreedAt이 갱신됨(User.updateNotificationSettings)
 	@Transactional
 	public NotificationSettings updateSettings(Long userId, boolean notifyResult, boolean notifyScrap,
-		boolean notifyOperator) {
+		boolean notifyOperator, Boolean marketingAgreed) {
 		User user = userRepository.findById(userId)
 			.orElseThrow(() -> new BusinessException(UserErrorCode.NOT_FOUND).addContext("userId", userId));
-		user.updateNotificationSettings(notifyResult, notifyScrap, notifyOperator);
+		boolean resolvedMarketingAgreed = marketingAgreed == null ? user.isMarketingAgreed() : marketingAgreed;
+		user.updateNotificationSettings(notifyResult, notifyScrap, notifyOperator, resolvedMarketingAgreed,
+			LocalDateTime.now());
 		return NotificationSettings.from(user);
 	}
 

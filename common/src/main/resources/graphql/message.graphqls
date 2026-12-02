@@ -13,6 +13,13 @@ enum MessageTarget {
     FAIL
 }
 
+"공지 모달의 받는 사람 선택. 값은 MessageTarget과 같음"
+enum NoticeRecipientType {
+    ALL
+    PASS
+    FAIL
+}
+
 enum MessageStatus {
     DRAFT
     "발송 시작. PENDING인 전달 내역이 남아 있음"
@@ -44,7 +51,11 @@ type Message {
     type: MessageType!
     target: MessageTarget!
     subject: String!
-    "{이름} {포지션} {면접 기간} {활동 기간} 변수는 발송 시 지원자별로 치환"
+    """
+    {이름} {포지션} {면접 기간} {면접 일시} {면접 장소} {활동 기간} {공고명} 변수는 발송 시 지원자별로 치환.
+    {면접 일시}는 그 지원자가 배정된 면접의 시작 시각(예: 10/21 (수) 13:00), {면접 장소}는 그 면접의 장소,
+    {면접 기간}은 공고 면접 가능 날짜의 처음과 끝(예: 10/21 (수) ~ 10/23 (금), 하루면 10/21 (수))
+    """
     body: String!
     "DRAFT -> SENDING -> SENT"
     status: MessageStatus!
@@ -99,7 +110,7 @@ type ResultMessagePanel {
 "서버가 주는 기본 문구"
 type MessageTemplate {
     subject: String!
-    "{이름} 변수가 들어 있음"
+    "{이름} 변수가 들어 있음. 면접 공고의 서류 합격 문구에는 {면접 일시} {면접 장소}도 들어 있음"
     body: String!
 }
 
@@ -114,16 +125,19 @@ type Recipient {
     suggestedDomain: String
     "null = 아직 보내지 않음 (발송 전이거나 이메일 경고로 빠짐)"
     delivery: MessageDelivery
+    "배정된 면접. 면접 공고의 서류 결과(DOC_RESULT) 합격자 패널에만 채움. 미리보기의 {면접 일시} {면접 장소}에 씀. 배정 전이면 null"
+    interview: Interview
 }
 
 extend type Query {
     """
     결과 안내 화면 조회 (운영진). 합격자 패널과 불합격자 패널을 한 번에 반환함.
-    받는 사람은 제출된 지원서 중 서류 결과가 PASS 또는 FAIL인 지원자.
+    받는 사람은 제출된 지원서 중 서류 결과(DOC_RESULT) 또는 최종 결과(FINAL_RESULT)가 PASS나 FAIL인 지원자.
+    최종 결과는 서류 합격자에게만 정하므로 서류 불합격자는 FINAL_RESULT 안내를 받지 않는다.
     발송 중(SENDING)인 패널이 있으면 주기적으로 다시 조회해 진행률을 그림.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404,
-    type이 DOC_RESULT가 아니면 COMMON_400(reason: UNSUPPORTED_TYPE),
-    서류 결과 확정 전이면 MESSAGE_409(reason: RESULT_NOT_CONFIRMED)
+    type이 DOC_RESULT, FINAL_RESULT가 아니면 COMMON_400(reason: UNSUPPORTED_TYPE),
+    그 type의 결과 확정 전이면 MESSAGE_409(reason: RESULT_NOT_CONFIRMED)
     """
     resultMessages(postingId: ID!, type: MessageType!): ResultMessages!
 }
@@ -131,11 +145,11 @@ extend type Query {
 extend type Mutation {
     """
     안내 메시지 초안 저장 (운영진). (공고, type, target)마다 하나라 있으면 덮어쓰고 없으면 만듦.
-    {이름} {포지션} 변수는 치환하지 않고 그대로 저장함.
+    {이름} 같은 변수는 치환하지 않고 그대로 저장함.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
-    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT가 아님), INVALID_TARGET(target이 PASS/FAIL이 아님),
+    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT, FINAL_RESULT가 아님), INVALID_TARGET(target이 PASS/FAIL이 아님),
     SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
-    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(서류 결과 확정 전), ALREADY_SENT(이미 SENDING 또는 SENT),
+    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(그 type의 결과 확정 전), ALREADY_SENT(이미 SENDING 또는 SENT),
     CONCURRENT_SAVE(첫 저장이 동시에 들어옴, 다시 요청하면 됨)
     """
     saveMessage(postingId: ID!, type: MessageType!, target: MessageTarget!, subject: String!, body: String!): Message!
@@ -143,11 +157,27 @@ extend type Mutation {
     결과 안내 발송 시작 (운영진). 대상마다 메시지를 SENDING으로 바꾸고 이메일 경고가 없는 받는 사람마다 전달 내역(PENDING)을 만듦.
     조건을 못 채운 대상이 하나라도 있으면 아무 대상도 발송하지 않음. 응답은 발송 시작 직후의 resultMessages와 같은 모양.
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
-    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT가 아님), TARGETS_REQUIRED(targets가 비어 있음),
+    COMMON_400 reason: UNSUPPORTED_TYPE(type이 DOC_RESULT, FINAL_RESULT가 아님), TARGETS_REQUIRED(targets가 비어 있음),
     DUPLICATE_TARGET(같은 대상이 두 번), INVALID_TARGET(ALL 포함).
-    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(서류 결과 확정 전), ALREADY_SENT(그 대상이 이미 SENDING 또는 SENT).
+    MESSAGE_409 reason: RESULT_NOT_CONFIRMED(그 type의 결과 확정 전), ALREADY_SENT(그 대상이 이미 SENDING 또는 SENT).
     MESSAGE_422 reason: MESSAGE_NOT_SAVED(초안 없음), EMPTY_MESSAGE(제목 또는 본문이 빈 값),
-    NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고)
+    NO_RECIPIENTS(받는 사람 0명), NO_SENDABLE_RECIPIENTS(전원 이메일 경고).
+    면접 공고의 DOC_RESULT에서 PASS를 보낼 때만 TIMETABLE_NOT_CONFIRMED(타임테이블 확정 전),
+    TIMETABLE_EDITING(확정 후 수정 중), INTERVIEW_LOCATION_MISSING(장소가 빈 면접이 있음)
     """
     sendMessages(postingId: ID!, type: MessageType!, targets: [MessageTarget!]!): ResultMessages!
+    """
+    지원자 공지 발송 (운영진). 초안 저장 없이 이 호출 하나로 Message(type: NOTICE)를 만들고 바로 발송을 시작함.
+    같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). recipientType은 ALL(제출된 지원서 전원),
+    PASS/FAIL(공고가 FINAL_RESULT, ENDED면 최종 결과, 그 전이면 서류 결과 기준). 이메일 경고가 있는 지원자는
+    메일에서만 빠지고 MOZIP 알림은 받는 사람 전원에게 보냄. 전원이 이메일 경고여도 막지 않고 알림만 보내며,
+    이때는 메일 전달 내역(deliveries) 없이 바로 SENT 상태의 Message를 돌려줌. {이름} {공고명} 변수는 발송 시 지원자별로 치환.
+    같은 지원자가 같은 공고의 다른 포지션에 지원서를 여러 장 냈어도 공지는 지원자당 한 통만 감
+    공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
+    COMMON_400 reason: SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
+    MESSAGE_409 reason: POSTING_NOT_PUBLISHED(게시 전(DRAFT) 공고).
+    MESSAGE_422 reason: NO_RECIPIENTS(받는 사람 0명, 결과가 아직 없는 단계에서 PASS/FAIL을 부른 경우도 포함).
+    응답은 SENDING 상태의 Message (메일 받을 사람이 없으면 SENT)
+    """
+    sendNotice(postingId: ID!, recipientType: NoticeRecipientType!, subject: String!, body: String!): Message!
 }

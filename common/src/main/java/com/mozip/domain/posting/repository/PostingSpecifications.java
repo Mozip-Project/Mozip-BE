@@ -6,11 +6,16 @@ import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
 
 import com.mozip.domain.organization.entity.Organization;
+import com.mozip.domain.organization.entity.OrganizationField;
+import com.mozip.domain.organization.entity.OrganizationFieldTag;
+import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
 
 import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 
 // postings(목록 조회) 필터를 조건별로 조합. null을 반환하면 PostingService에서 그 조건은 안 걸음
 public final class PostingSpecifications {
@@ -46,6 +51,33 @@ public final class PostingSpecifications {
 		return (root, query, builder) -> {
 			Join<Posting, Organization> organization = root.join("organization");
 			return organization.get("type").in(organizationTypes);
+		};
+	}
+
+	public static Specification<Posting> scopes(List<OrganizationScope> scopes) {
+		if (scopes == null || scopes.isEmpty()) {
+			return null;
+		}
+		return (root, query, builder) -> {
+			Join<Posting, Organization> organization = root.join("organization");
+			return organization.get("scope").in(scopes);
+		};
+	}
+
+	// 단체 분야 중 하나라도 걸리면 보여야 해서 exists 서브쿼리로 거름. organization_fields를 join하면
+	// 단체가 여러 분야를 가질 때 공고가 분야 수만큼 중복돼서 join 대신 exists를 씀
+	public static Specification<Posting> fields(List<OrganizationField> fields) {
+		if (fields == null || fields.isEmpty()) {
+			return null;
+		}
+		return (root, query, builder) -> {
+			Subquery<Long> subquery = query.subquery(Long.class);
+			Root<OrganizationFieldTag> tag = subquery.from(OrganizationFieldTag.class);
+			subquery.select(tag.get("id"));
+			subquery.where(
+				builder.equal(tag.get("organization"), root.get("organization")),
+				tag.get("field").in(fields));
+			return builder.exists(subquery);
 		};
 	}
 

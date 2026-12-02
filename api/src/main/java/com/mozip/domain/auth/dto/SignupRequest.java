@@ -9,7 +9,8 @@ import jakarta.validation.constraints.Size;
 
 public record SignupRequest(
 
-	@Schema(description = "휴대폰 번호 (숫자만)", example = "01012345678")
+	@Schema(description = "휴대폰 번호 (숫자만). verifyPhone으로 인증번호 확인까지 끝낸 그 번호여야 함(10분 안에 가입해야 함)",
+		example = "01012345678")
 	@NotBlank
 	@Pattern(regexp = "^01[016789]\\d{7,8}$", message = "휴대폰 번호 형식이 올바르지 않습니다.")
 	String phone,
@@ -38,7 +39,11 @@ public record SignupRequest(
 		example = "student@sookmyung.ac.kr")
 	@NotBlank
 	@Email(message = "학교 메일 형식이 올바르지 않습니다.")
-	String schoolEmail
+	String schoolEmail,
+
+	@Schema(description = "프로필 사진 (선택). 파일 업로드 URL 발급(POST /api/files/presigned-url/signup-profile-image)으로 받은 fileKey",
+		example = "profile-image/2026/01/uuid.png")
+	String profileImageUrl
 
 ) {
 }

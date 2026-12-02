@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -24,6 +25,20 @@ public interface DocEvaluationRepository extends JpaRepository<DocEvaluation, Lo
 	// 한 공고에서 이 회원이 쓴 평가 전부. 목록의 내 평가 상태를 지원서마다 따로 조회하지 않으려고 한 번에 가져옴
 	@Query("select e from DocEvaluation e where e.application.posting.id = :postingId and e.member.user.id = :userId")
 	List<DocEvaluation> findAllByPostingIdAndUserId(@Param("postingId") Long postingId, @Param("userId") Long userId);
+
+	// 평가가 없거나 DRAFT인 제출 지원서만 세어 저장 응답에 사용
+	@Query("select count(a) from Application a where a.posting.id = :postingId and a.status = 'SUBMITTED' "
+		+ "and not exists (select e.id from DocEvaluation e where e.application = a "
+		+ "and e.member.user.id = :userId and e.status = 'SAVED')")
+	long countUnevaluatedApplications(@Param("postingId") Long postingId, @Param("userId") Long userId);
+
+	// 현재 지원서를 제외하고 제출 시각, id 내림차순으로 한 건만 읽도록 호출자가 크기를 제한
+	@Query("select a.id from Application a where a.posting.id = :postingId and a.status = 'SUBMITTED' "
+		+ "and a.id <> :currentApplicationId "
+		+ "and not exists (select e.id from DocEvaluation e where e.application = a "
+		+ "and e.member.user.id = :userId and e.status = 'SAVED') order by a.submittedAt desc, a.id desc")
+	List<Long> findNextUnevaluatedApplicationIds(@Param("postingId") Long postingId, @Param("userId") Long userId,
+		@Param("currentApplicationId") Long currentApplicationId, Pageable pageable);
 
 	// 서류 평가 취합 (#91). 지원서 여러 건의 평가를 상태로 걸러 한 번에 조회
 	List<DocEvaluation> findAllByApplicationInAndStatus(Collection<Application> applications,

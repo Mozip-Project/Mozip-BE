@@ -22,9 +22,11 @@ import org.springframework.graphql.data.ArgumentValue;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mozip.domain.evaluation.repository.ReviewerRepository;
 import com.mozip.domain.evaluation.service.PostingResultChecker;
 import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.interview.repository.InterviewQuestionRepository;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
@@ -36,6 +38,7 @@ import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingCard;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.PostingFilter;
+import com.mozip.domain.posting.dto.OrganizationPostings;
 import com.mozip.domain.posting.dto.PostingImageInput;
 import com.mozip.domain.posting.dto.PostingPage;
 import com.mozip.domain.posting.dto.QuestionInput;
@@ -46,6 +49,7 @@ import com.mozip.domain.posting.entity.PostingImage;
 import com.mozip.domain.posting.entity.PostingSort;
 import com.mozip.domain.posting.entity.PostingStatus;
 import com.mozip.domain.posting.entity.Question;
+import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingConflictReason;
 import com.mozip.domain.posting.exception.PostingErrorCode;
 import com.mozip.domain.posting.repository.InterviewTimeRangeRepository;
@@ -75,6 +79,8 @@ public class PostingService {
 	private final QuestionRepository questionRepository;
 	private final PostingImageRepository postingImageRepository;
 	private final InterviewTimeRangeRepository interviewTimeRangeRepository;
+	private final InterviewQuestionRepository interviewQuestionRepository;
+	private final ReviewerRepository reviewerRepository;
 	private final ScrapRepository scrapRepository;
 	private final ReportRepository reportRepository;
 	private final TeamRepository teamRepository;
@@ -132,6 +138,46 @@ public class PostingService {
 		return posting;
 	}
 
+	// 게시된(RECRUITING ~ FINAL_RESULT) 공고를 상태는 그대로 두고 수정. 1단계(기본 정보)와 2단계(모집 일정,
+	// 발표 예정일 포함)만 바꿀 수 있고 positions/hasInterview/questions는 입력에 들어 있어도 반영하지 않음
+	// (포지션/면접/문항은 제출된 지원서와 얽혀 있어 #156에서는 범위에서 뺌). 저장 전에 publishPosting과 같은
+	// 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨)
+	@Transactional
+	public Posting updatePosting(Long userId, Long postingId, PostingDraftInput input) {
+		Posting posting = findById(postingId);
+		requireOperator(userId, posting.getOrganization().getId());
+
+		if (posting.isDraft()) {
+			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.NOT_PUBLISHED)
+				.addContext("postingId", postingId);
+		}
+		if (posting.isEnded()) {
+			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.POSTING_ENDED)
+				.addContext("postingId", postingId);
+		}
+		validateScheduleNotInPast(posting, input);
+
+		applyBasicStep(posting, input);
+
+		validateRequiredSteps(posting);
+		return posting;
+	}
+
+	// "이미 지난 recruitStartAt 변경"과 "recruitEndAt을 지난 시각으로 변경"만 막음. 둘 다 now는 서울 시각 기준
+	// (validateRequiredSteps의 모집 종료 검사와 같은 이유)
+	private void validateScheduleNotInPast(Posting posting, PostingDraftInput input) {
+		LocalDateTime now = LocalDateTime.now(clock);
+		if (input.recruitStartAt() != null && posting.getRecruitStartAt() != null
+			&& !posting.getRecruitStartAt().isAfter(now) && !input.recruitStartAt().equals(posting.getRecruitStartAt())) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
+				.addContext("reason", "이미 지난 모집 시작 시각은 바꿀 수 없어요");
+		}
+		if (input.recruitEndAt() != null && !input.recruitEndAt().isAfter(now)) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
+				.addContext("reason", "모집 종료를 지난 시각으로 바꿀 수 없어요");
+		}
+	}
+
 	@Transactional
 	public Posting advanceStatus(Long userId, Long postingId, PostingStatus to) {
 		// 진행 중인 지원서 제출(공유 잠금)이 끝난 뒤에 단계를 바꾸도록 공고 행을 잠그고 읽음
@@ -168,6 +214,9 @@ public class PostingService {
 		}
 
 		questionRepository.deleteAllByPosting(posting);
+		interviewQuestionRepository.deleteAllByPosting(posting);
+		// 게시 뒤 DRAFT로 되돌린 공고에 서류 평가자가 남아 있으면 FK(fk_reviewers_posting_id) 위반으로 500이 남
+		reviewerRepository.deleteAllByPosting(posting);
 		interviewTimeRangeRepository.deleteAllByPosting(posting);
 		positionRepository.deleteAllByPosting(posting);
 		postingImageRepository.deleteAllByPosting(posting);
@@ -205,7 +254,9 @@ public class PostingService {
 		if (filter != null) {
 			spec = addIfPresent(spec, PostingSpecifications.keyword(filter.keyword()));
 			spec = addIfPresent(spec, PostingSpecifications.schoolId(filter.schoolId()));
+			spec = addIfPresent(spec, PostingSpecifications.scopes(filter.scopes()));
 			spec = addIfPresent(spec, PostingSpecifications.organizationTypes(filter.organizationTypes()));
+			spec = addIfPresent(spec, PostingSpecifications.fields(filter.fields()));
 			spec = addIfPresent(spec, PostingSpecifications.hasInterview(filter.hasInterview()));
 			spec = addIfPresent(spec,
 				PostingSpecifications.closingSoon(filter.closingSoon(), LocalDateTime.now(clock)));
@@ -256,13 +307,16 @@ public class PostingService {
 		return thumbnailByPostingId;
 	}
 
-	public List<Posting> findOrganizationPostings(Long userId, Long organizationId, List<PostingStatus> statuses) {
+	public OrganizationPostings findOrganizationPostings(Long userId, Long organizationId,
+		List<PostingStatus> statuses) {
 		requireOperator(userId, organizationId);
 		Organization organization = organizationAccessChecker.getOrganization(organizationId);
 		List<PostingStatus> targetStatuses = statuses != null && !statuses.isEmpty()
 			? statuses
 			: List.of(PostingStatus.values());
-		return postingRepository.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(organization, targetStatuses);
+		List<Posting> postings = postingRepository.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(organization,
+			targetStatuses);
+		return new OrganizationPostings(postings, postings.size());
 	}
 
 	private Posting createDraft(Long organizationId, PostingDraftInput input) {
@@ -296,6 +350,14 @@ public class PostingService {
 			resolve(input.activityEndedOn(), posting.getActivityEndedOn()),
 			orElse(input.recruitStartAt(), posting.getRecruitStartAt()),
 			orElse(input.recruitEndAt(), posting.getRecruitEndAt()));
+		if (input.profilePhotoRequired() != null) {
+			posting.changeProfilePhotoRequired(input.profilePhotoRequired());
+		}
+		if (input.docResultScheduledAt() != null || input.finalResultScheduledAt() != null) {
+			posting.changeResultSchedule(
+				orElse(input.docResultScheduledAt(), posting.getDocResultScheduledAt()),
+				orElse(input.finalResultScheduledAt(), posting.getFinalResultScheduledAt()));
+		}
 		if (input.images() != null) {
 			replaceImages(posting, input.images());
 		}
@@ -420,8 +482,13 @@ public class PostingService {
 			List<String> columns = i.options() != null ? i.options().columns() : null;
 			Integer maxRows = i.options() != null ? i.options().maxRows() : null;
 			Integer maxFiles = i.options() != null ? i.options().maxFiles() : null;
+			Boolean acceptFile = i.options() != null ? i.options().acceptFile() : null;
+			Boolean acceptLink = i.options() != null ? i.options().acceptLink() : null;
+			List<String> fileTypes = i.options() != null && i.options().fileTypes() != null
+				? i.options().fileTypes().stream().map(Enum::name).toList() : null;
 			questions.add(Question.create(posting, position, i.type(), i.title(), i.description(), i.required(),
-				i.maxLength(), choices, columns, maxRows, maxFiles, i.sortOrder()));
+				i.maxLength(), choices, columns, maxRows, maxFiles, acceptFile, acceptLink, fileTypes,
+				i.sortOrder()));
 		}
 		questionRepository.saveAll(questions);
 	}
@@ -516,14 +583,58 @@ public class PostingService {
 		if (activityStartedOn != null && activityEndedOn != null && !activityEndedOn.isAfter(activityStartedOn)) {
 			fieldErrors.add(new FieldErrorResponse("basicStep", "활동 종료는 시작보다 뒤여야 해요."));
 		}
+		validateResultSchedule(posting, recruitEndAt, fieldErrors);
 		if (!posting.isNoPosition() && positionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("positionsStep", "모집 포지션을 1개 이상 추가해주세요."));
 		}
-		if (questionRepository.findAllByPostingOrderBySortOrder(posting).isEmpty()) {
+		List<Question> questions = questionRepository.findAllByPostingOrderBySortOrder(posting);
+		if (questions.isEmpty()) {
 			fieldErrors.add(new FieldErrorResponse("questionsStep", "지원서 문항을 1개 이상 추가해주세요."));
 		}
+		validateFileLinkOptions(questions, fieldErrors);
 		if (!fieldErrors.isEmpty()) {
 			throw new BusinessException(PostingErrorCode.INVALID_INPUT).withFieldErrors(fieldErrors);
+		}
+	}
+
+	// finalResultScheduledAt은 항상 필수. docResultScheduledAt은 면접 공고만 필수(면접 전에 서류 결과를 먼저 안내해야 해서)이고,
+	// 비면접 공고는 선택이지만 넣었으면 순서는 똑같이 지켜야 함. recruitEndAt이 아직 없으면(위에서 이미 걸림) 순서 비교는 건너뜀
+	private void validateResultSchedule(Posting posting, LocalDateTime recruitEndAt,
+		List<FieldErrorResponse> fieldErrors) {
+		LocalDateTime docResultScheduledAt = posting.getDocResultScheduledAt();
+		LocalDateTime finalResultScheduledAt = posting.getFinalResultScheduledAt();
+		if (finalResultScheduledAt == null) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일을 입력해주세요."));
+		} else if (recruitEndAt != null && !finalResultScheduledAt.isAfter(recruitEndAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일은 모집 종료보다 뒤여야 해요."));
+		}
+		if (posting.isHasInterview() && docResultScheduledAt == null) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "서류 결과 발표 예정일을 입력해주세요."));
+			return;
+		}
+		if (docResultScheduledAt == null) {
+			return;
+		}
+		if (recruitEndAt != null && !docResultScheduledAt.isAfter(recruitEndAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "서류 결과 발표 예정일은 모집 종료보다 뒤여야 해요."));
+		} else if (finalResultScheduledAt != null && !finalResultScheduledAt.isAfter(docResultScheduledAt)) {
+			fieldErrors.add(new FieldErrorResponse("basicStep", "최종 결과 발표 예정일은 서류 결과 발표 예정일보다 뒤여야 해요."));
+		}
+	}
+
+	// FILE_LINK 문항은 파일/URL 중 하나는 받아야 하고, 파일을 받으면 허용 형식을 1개 이상 골라야 함
+	private void validateFileLinkOptions(List<Question> questions, List<FieldErrorResponse> fieldErrors) {
+		for (Question question : questions) {
+			if (question.getType() != QuestionType.FILE_LINK) {
+				continue;
+			}
+			boolean acceptFile = Boolean.TRUE.equals(question.getAcceptFile());
+			boolean acceptLink = Boolean.TRUE.equals(question.getAcceptLink());
+			if (!acceptFile && !acceptLink) {
+				fieldErrors.add(new FieldErrorResponse("questionsStep", "파일 또는 URL 중 하나는 받아야 해요."));
+			} else if (acceptFile && (question.getFileTypes() == null || question.getFileTypes().isEmpty())) {
+				fieldErrors.add(new FieldErrorResponse("questionsStep", "허용할 파일 형식을 1개 이상 골라주세요."));
+			}
 		}
 	}
 
@@ -543,9 +654,11 @@ public class PostingService {
 	private static boolean touchesBasicStep(PostingDraftInput input) {
 		return input.title() != null || input.content() != null || !input.semester().isOmitted()
 			|| !input.region().isOmitted() || !input.fee().isOmitted() || input.allowEnrolled() != null
-			|| input.allowOnLeave() != null || !input.eligibilityNote().isOmitted()
+			|| input.allowOnLeave() != null || input.profilePhotoRequired() != null
+			|| !input.eligibilityNote().isOmitted()
 			|| !input.activityStartedOn().isOmitted() || !input.activityEndedOn().isOmitted()
-			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null;
+			|| input.recruitStartAt() != null || input.recruitEndAt() != null || input.images() != null
+			|| input.docResultScheduledAt() != null || input.finalResultScheduledAt() != null;
 	}
 
 	private static boolean touchesPositionsStep(PostingDraftInput input) {

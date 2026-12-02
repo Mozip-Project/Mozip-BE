@@ -8,7 +8,8 @@ import jakarta.validation.constraints.Size;
 
 public record PresignedUrlRequest(
 
-	@Schema(description = "업로드 용도. 허용 확장자와 용량 제한이 달라짐", example = "POSTING_IMAGE")
+	@Schema(description = "업로드 용도. 포트폴리오 등 지원서 첨부(APPLICATION_ATTACHMENT)는 파일당 최대 20MB, 나머지 용도는 최대 10MB. 허용 형식은 용도별로 다름",
+		example = "POSTING_IMAGE")
 	@NotNull
 	FilePurpose purpose,
 

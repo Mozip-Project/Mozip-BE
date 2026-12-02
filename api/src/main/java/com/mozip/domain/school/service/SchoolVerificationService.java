@@ -2,12 +2,14 @@ package com.mozip.domain.school.service;
 
 import java.security.SecureRandom;
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.mozip.devtools.testverification.TestVerificationTargets;
 import com.mozip.domain.mail.service.MailTaskPublisher;
 import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.entity.SchoolEmailVerificationStatus;
@@ -38,6 +40,7 @@ public class SchoolVerificationService {
 	private final SchoolEmailVerificationCodeRepository codeRepository;
 	private final UserRepository userRepository;
 	private final MailTaskPublisher mailTaskPublisher;
+	private final TestVerificationTargets testVerificationTargets;
 
 	// 단체 만들기, 학교 인증 화면 자동완성
 	public List<School> search(String keyword) {
@@ -53,6 +56,8 @@ public class SchoolVerificationService {
 	}
 
 	// userId는 로그인한 상태로 호출했을 때만 있음(로그인 없이도 호출 가능, @public). 없으면 이미 인증된 회원인지는 건너뜀
+	// 테스트 도메인 메일(devtools.test-verification)이면 고정 코드를 저장하고 메일 발송 작업은 넘기지 않음. worker가
+	// 돌지 않아 markSent로 못 남기므로, 발송 상태 폴링(emailVerificationStatus)이 막히지 않게 여기서 바로 SENT로 표시
 	@Transactional
 	public boolean requestSchoolEmailVerification(Long userId, String email) {
 		if (userId != null) {
@@ -67,9 +72,14 @@ public class SchoolVerificationService {
 			throw new BusinessException(SchoolErrorCode.TOO_MANY_REQUESTS).addContext("email", email);
 		}
 
-		String code = generateCode();
+		Optional<String> fixedCode = testVerificationTargets.fixedCodeForEmail(email);
+		String code = fixedCode.orElseGet(SchoolVerificationService::generateCode);
 		codeRepository.markRequested(email);
 		codeRepository.saveCode(email, code);
+		if (fixedCode.isPresent()) {
+			codeRepository.markSent(email);
+			return true;
+		}
 		try {
 			mailTaskPublisher.publishSchoolVerificationMail(email, mailSubject(), mailBody(school.getName(), code));
 		} catch (RuntimeException e) {

@@ -56,7 +56,7 @@ class GlobalExceptionHandlerTest {
 			.andExpect(jsonPath("$.reason").doesNotExist())
 			.andExpect(jsonPath("$.context").doesNotExist());
 
-		assertThat(output).contains("WARN", "code=COMMON_404, context={applicationId=9}");
+		assertThat(output).contains("WARN", "code=COMMON_404, reason=null, context={applicationId=9}");
 		assertThat(output).doesNotContain("ERROR");
 	}
 

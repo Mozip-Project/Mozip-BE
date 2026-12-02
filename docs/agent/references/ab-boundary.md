@@ -30,6 +30,7 @@
 | `OrganizationAccessChecker.isOperatorOf(userId, organizationId)` | B | A (공고 게시 등 운영진 권한 검사) | 구현됨 (#36) |
 | `OrganizationAccessChecker.isRepresentativeOf(userId, organizationId)` | B | A, B | 구현됨 (#36) |
 | `OrganizationAccessChecker.getOrganization(organizationId)` | B | A (없으면 `ORG_404`) | 구현됨 (#36) |
+| `OrganizationAccessChecker.operatorOrganizationIds(userId, organizations)` | B | A (`Posting.applicationCount` 배치 조회, 운영진 소속 단체만 값) | 구현됨 (#185) |
 | `SubscriptionService.hasActivePlan(organizationId)` | A | A (`publishPosting`, #65) | 임시 구현 `TemporarySubscriptionService` (#65). 항상 true. 9단계(결제)에서 실제 구현으로 교체 |
 | `SubscriptionService.startFreeTrial(organizationId)` | A | B (단체 생성 직후) | 임시 구현 `TemporarySubscriptionService` (#65, 아무 것도 안 함). 9단계(결제)에서 A가 교체 |
 | 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
@@ -37,29 +38,50 @@
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
 | `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
+| `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 임시 구현 `TemporaryMessageNotifier` (#105). 로그만 남김. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함). `notifyResult`와 같이 `NotificationService`를 부르는 구현으로 교체할 차례 |
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
 | `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
-| `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 임시 구현. `DefaultPostingResultChecker` 안에서 항상 true (#91에서 클래스만 옮김). B가 최종 결과 확정을 구현하면 실제 구현으로 교체 |
+| `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#109). `postings.final_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
 | `InterviewAvailabilityService.save(applicationId, availableTimes)` | B | A (`saveApplicationDraft`에서 면접 가능 시간 저장, #69) | 구현됨 (#106). 열려 있는 블록의 시작 시각인지 확인하고 `Application.availableTimes`를 통째로 교체. 이 검증은 `ApplicationService`에서 옮겨 옴. 제출 뒤 재선택은 `reselect`(`selectInterviewTimes`) |
-| `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록과 저장 응답의 남은 수 계산에서 씀 (#90) |
+| `ApplicationService.getSubmittedApplications(postingId)` | A | B (서류 평가 대상 조회, #69) | 구현됨 (#69). 서류 평가 목록에서 씀 (#90). 저장 응답의 남은 수와 다음 지원서 ID는 `DocEvaluationRepository`의 전용 조회를 씀 (#129). 지원자 관리 목록에서도 씀 (#135) |
 | `User.isSchoolVerified()` | A | A (`ApplicationService.submit`에서 학교 인증 확인, #76) | 구현됨 (#76). school, application이 둘 다 A 영역이라 별도 인터페이스 없이 엔티티 메서드로 바로 씀 |
 
 ## 공유하는 엔티티
 
 | 엔티티 | 소유 | B가 쓰는 부분 | 상태 |
 |---|---|---|---|
-| `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). `decideDocResult`는 B가 추가함 (#91, `setDocResult`에서 호출). `decideFinalResult`는 아직 없음. `changeAvailableTimes`는 B가 추가함 (#106) |
-| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
+| `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). `decideDocResult`는 B가 추가함 (#91, `setDocResult`에서 호출). `decideFinalResult`는 B가 추가함 (#109, `setFinalResult`에서 호출, 서류 합격자만). `changeAvailableTimes`는 B가 추가함 (#106) |
+| `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `final_result_confirmed_at`은 B가 `isFinalResultConfirmed`와 `PostingRepository.confirmFinalResult`(조건부 UPDATE)를 추가함 (#109). `interview_score_per_question`은 B가 `changeInterviewScorePerQuestion`을 추가해 면접 질문 저장에서 바꿈 (#108). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
 | `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
+
+- `updatePosting`(게시 후 수정, #156)은 1단계(기본 정보)와 2단계(모집 일정, 발표 예정일 포함)만 바꿀 수 있고
+  positions/hasInterview/questions는 반영하지 않음(입력에 들어 있어도 무시). Position/Question/InterviewTimeRange id는
+  건드리지 않으니 B가 면접 질문·평가·타임테이블에서 들고 있는 id도 영향 없음
 
 ## 아직 결정 안 된 것
 
 - `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
   (결정 009)으로 이어서 연결해야 함
+
+- #168(같은 공고의 여러 포지션 지원)에서 정한 것. B 확인 필요
+  - `applications`의 `unique(posting_id, user_id)`를 없애고, 포지션별 모집은 `(posting_id, position_id, user_id)`,
+    통합 모집(position_id is null)은 `(posting_id, user_id)` 부분 unique index로 바꿈(`168_application_position_unique.sql`).
+    같은 공고의 다른 포지션에는 지원서를 따로 낼 수 있음. `saveApplicationDraft`는 (공고, 포지션, 회원)으로 지원서를 찾고,
+    포지션별 모집인데 positionId가 없으면 APPLICATION_400(reason: POSITION_REQUIRED)
+  - 학과·학년·프로필 사진은 지원서마다 독립. 같은 회원의 다른 포지션 지원서끼리 공유하지 않음
+  - 한 공고에 지원할 수 있는 포지션 수는 제한 없음
+  - 서류 평가, 면접 배정은 원래부터 지원서(application) 단위라 포지션별로 따로 처리됨(변경 없음)
+  - `MessageService.sendNotice`(B 소유, `message`)는 원래 제출된 지원서 단위로 순회해서, 한 회원이 같은 공고에
+    지원서를 2장 제출하면 공지 메일이 2통 나갈 수 있었음. `findNoticeCandidates`에서 같은 회원의 지원서를 지원서
+    id가 가장 작은 것 하나로 묶어 지원자당 한 통만 보내게 고침. `sendMessages`(결과 안내, `findCandidates`)는 그대로
+    지원서 단위임 — 포지션마다 서류/최종 결과가 다를 수 있어 의도적으로 안 합침
+  - 같은 지원자가 같은 공고의 두 포지션 면접에 같은 시각으로 배정되는 것을 막을지는 이번 PR에서 보류함.
+    `InterviewAvailabilityService`/타임테이블 배정(B 소유, `interview`)은 그대로 둠. 필요하면 별도 이슈로
+  - `myApplications`는 원래부터 리스트를 반환해서 스키마 변경 없이 공고당 여러 지원서를 돌려줄 수 있음
 
 - 위 표에서 "제안", "미정"인 항목은 A와 합의되면 "결정"으로 바꾸고 날짜를 적는다
 - 운영 DB `ddl-auto`를 `validate`로 바꿀지 (`db/README.md`)
@@ -115,12 +137,30 @@
     `RedisEmailVerificationCodeStore`(namespace로 키를 나누는 범용 구현)로 공통화돼 있음. `SchoolEmailVerificationCodeRepository`는
     `namespace="school"`로 위임만 함. 단체 메일 인증처럼 같은 "메일 발송 → 코드 확인" 패턴이 필요하면 이 인터페이스를
     다른 namespace로 재사용하면 됨(실제 메일 발송과 발송 상태 추적은 도메인마다 달라서 포함 안 함)
+  - 단체 메일 인증(#161)이 이 인터페이스를 `namespace="organization"`으로 재사용함
+    (`OrganizationEmailVerificationCodeRepository`). 메일은 A의 `MailTaskPublisher.publishSendMail`(Stream, 재시도 있음)로 보냄.
+    학교 인증처럼 발송 상태를 따로 추적하지는 않음
 - #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
   - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
     `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`
   - A 소유 코드에서 바꾼 것: `ApplicationService.submit`은 공고를 공유 잠금으로, `PostingService.advanceStatus`는 행 잠금으로 읽음.
     단계 전환이나 서류 결과 확정 도중에 제출이 끼어들지 않게 하려는 것. 제출끼리는 서로 안 막음
   - `isDocResultConfirmed`가 실제 값을 보게 되면서 DOC_RESULT_NOTICE로 넘어가는 A 테스트 3곳에 확정 시각을 채우는 줄을 넣음
-  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 배정은 아직 쓰는 곳이 없어서 안 봄
+  - 평가 완료 기준인 "운영진 전원"은 공고 단체의 `Member` 전원임. `Reviewer` 지정은 #136에서 저장과 알림만 만들었고 완료 기준은 아직 안 바꿈
   - 서류 결과 지정과 확정은 공고가 DOC_REVIEW일 때만 됨. 취합 조회와 평가 저장은 공고 상태를 안 봄 (모집 중에도 평가 저장 가능)
   - 평가 저장, 결과 지정, 확정, 단계 전환은 모두 같은 공고 행을 잠그고 시작함
+- #109(최종 결과 지정, 확정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `Application.decideFinalResult`, `Posting.isFinalResultConfirmed`, `PostingRepository.confirmFinalResult`
+  - `isFinalResultConfirmed`가 실제 값을 보게 되면서 FINAL_RESULT로 넘어가는 A 테스트 1곳에 확정 시각을 채우는 줄을 넣음
+  - 최종 결과는 서류 합격자에게만 정함. 서류 불합격자의 `final_result`는 PENDING으로 남고 최종 결과 안내도 받지 않음
+  - 면접 공고는 INTERVIEW 단계에서, 면접 없는 공고는 서류 결과 확정 뒤 DOC_REVIEW 또는 DOC_RESULT_NOTICE 단계에서 고름
+  - 최종 결과 확정에서 면접 평가를 다 했는지는 아직 보지 않음. #108에서 면접 평가가 생겼지만 확정 조건에 넣을지는 따로 정함
+- #108(면접 질문, 면접 평가, 면접 평가 취합)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `Posting.changeInterviewScorePerQuestion`, `PostingService.delete`에서 그 공고의 면접 질문을 먼저 지움(`InterviewQuestionRepository` 주입)
+  - 면접 평가는 그 지원자가 배정된 면접 칸의 면접관만 저장할 수 있음. 취합도 그 면접관의 저장된(SAVED) 평가만 셈
+  - `posting.interviewQuestions`는 그 단체 운영진에게만 채워지고 나머지는 빈 목록
+  - 면접 질문은 게시한 공고에서만 저장함. 임시저장 공고의 `replacePositions`가 포지션을 지우고 다시 만들면 FK `on delete set null`로 포지션 질문이 공통 질문이 되기 때문
+- #136(서류 평가자 지정)에서 정한 것. A 확인 필요
+  - A 소유 코드에 추가한 것: `PostingService.delete`에서 그 공고의 서류 평가자를 먼저 지움(`ReviewerRepository` 주입)
+  - `fk_reviewers_position_id`를 `on delete cascade`로 바꿈(`136_reviewer.sql`). DRAFT로 되돌린 공고의 `replacePositions`가 포지션을 지울 때 그 포지션 지정도 같이 지워짐
+  - 평가자 지정은 게시한 공고에서 서류 결과 확정 전까지만 됨. 새로 지정된 운영진에게 `EVALUATION_REQUEST` 알림을 보내고 링크는 비워 둠

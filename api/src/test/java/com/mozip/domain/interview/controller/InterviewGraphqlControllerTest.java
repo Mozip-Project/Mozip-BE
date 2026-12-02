@@ -485,13 +485,14 @@ class InterviewGraphqlControllerTest {
 				true, null,
 				true, 20, 10, AssignRule.ALL_MEMBERS, 1, 1,
 				List.of(new InterviewTimeRangeInput(null, date, LocalTime.of(10, 0), LocalTime.of(11, 0), List.of())),
-				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+				true, List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0)), null,
+				LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14)));
 		postingService.publish(operator.getId(), posting.getId());
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
 			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)),
-				List.of(date.atTime(10, 0))));
+				List.of(date.atTime(10, 0)), null, null, null));
 		return applicationService.submit(applicant.getId(), application.getId());
 	}
 

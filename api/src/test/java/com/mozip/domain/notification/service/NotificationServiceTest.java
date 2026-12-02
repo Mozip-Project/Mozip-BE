@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
@@ -47,7 +48,7 @@ class NotificationServiceTest {
 	@Test
 	@DisplayName("알림 설정이 꺼져 있으면 그 설정을 따르는 type은 저장하지 않는다")
 	void skipsWhenSettingOff() {
-		user.updateNotificationSettings(true, false, true);
+		user.updateNotificationSettings(true, false, true, user.isMarketingAgreed(), LocalDateTime.now());
 
 		notificationService.send(user.getId(), NotificationType.SCRAP_OPEN, null, "스크랩한 공고가 열렸어요", null);
 
@@ -58,7 +59,7 @@ class NotificationServiceTest {
 	@Test
 	@DisplayName("설정과 상관없이 항상 보내는 type은 설정이 꺼져 있어도 저장한다")
 	void alwaysSendsRegardlessOfSetting() {
-		user.updateNotificationSettings(false, false, false);
+		user.updateNotificationSettings(false, false, false, user.isMarketingAgreed(), LocalDateTime.now());
 
 		notificationService.send(user.getId(), NotificationType.POSTING_NOTICE, null, "공고가 올라왔어요", null);
 
@@ -201,11 +202,67 @@ class NotificationServiceTest {
 	@Test
 	@DisplayName("알림 설정을 변경하면 변경된 값을 반환한다")
 	void updatesSettings() {
-		NotificationSettings updated = notificationService.updateSettings(user.getId(), false, true, false);
+		NotificationSettings updated = notificationService.updateSettings(user.getId(), false, true, false, null);
 
 		assertThat(updated.notifyResult()).isFalse();
 		assertThat(updated.notifyScrap()).isTrue();
 		assertThat(updated.notifyOperator()).isFalse();
+	}
+
+	@Test
+	@DisplayName("marketingAgreed를 false에서 true로 바꾸면 값과 marketingAgreedAt이 갱신된다 (켜기)")
+	void turnsOnMarketingAgreed() {
+		LocalDateTime before = backdateMarketingAgreedAt();
+
+		NotificationSettings updated = notificationService.updateSettings(user.getId(), true, true, true, true);
+
+		assertThat(updated.marketingAgreed()).isTrue();
+		assertThat(updated.marketingAgreedAt()).isAfter(before);
+		assertThat(user.getMarketingAgreedAt()).isAfter(before);
+	}
+
+	@Test
+	@DisplayName("이미 동의한 상태에서 false로 바꾸면 철회로 처리되고 marketingAgreedAt이 갱신된다 (끄기)")
+	void turnsOffMarketingAgreed() {
+		notificationService.updateSettings(user.getId(), true, true, true, true);
+		LocalDateTime agreedAt = backdateMarketingAgreedAt();
+
+		NotificationSettings updated = notificationService.updateSettings(user.getId(), true, true, true, false);
+
+		assertThat(updated.marketingAgreed()).isFalse();
+		assertThat(user.getMarketingAgreedAt()).isAfter(agreedAt);
+	}
+
+	@Test
+	@DisplayName("marketingAgreed를 null로 보내면 기존 값과 marketingAgreedAt을 그대로 둔다")
+	void keepsMarketingAgreedWhenNull() {
+		boolean before = user.isMarketingAgreed();
+		LocalDateTime beforeAt = user.getMarketingAgreedAt();
+
+		NotificationSettings updated = notificationService.updateSettings(user.getId(), true, true, true, null);
+
+		assertThat(updated.marketingAgreed()).isEqualTo(before);
+		assertThat(user.getMarketingAgreedAt()).isEqualTo(beforeAt);
+	}
+
+	@Test
+	@DisplayName("marketingAgreed를 기존과 같은 값으로 보내면 marketingAgreedAt을 바꾸지 않는다")
+	void keepsMarketingAgreedAtWhenValueUnchanged() {
+		boolean current = user.isMarketingAgreed();
+		LocalDateTime beforeAt = user.getMarketingAgreedAt();
+
+		NotificationSettings updated = notificationService.updateSettings(user.getId(), true, true, true, current);
+
+		assertThat(updated.marketingAgreed()).isEqualTo(current);
+		assertThat(user.getMarketingAgreedAt()).isEqualTo(beforeAt);
+	}
+
+	// LocalDateTime.now()의 시스템 시계 분해도가 낮아 바로 이어지는 호출끼리 같은 값이 나올 수 있어, 갱신 여부를
+	// 확실히 구분하려고 하루 전으로 미리 당겨 둠
+	private LocalDateTime backdateMarketingAgreedAt() {
+		LocalDateTime before = user.getMarketingAgreedAt().minusDays(1);
+		ReflectionTestUtils.setField(user, "marketingAgreedAt", before);
+		return before;
 	}
 
 	@Test

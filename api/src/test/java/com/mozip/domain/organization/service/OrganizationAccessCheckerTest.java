@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,12 +15,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
-import com.mozip.devtools.seed.SeedFixtures;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.exception.OrganizationErrorCode;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 import com.mozip.global.exception.BusinessException;
@@ -34,6 +36,9 @@ class OrganizationAccessCheckerTest {
 
 	@Autowired
 	private OrganizationService organizationService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
 
 	@Autowired
 	private UserRepository userRepository;
@@ -51,8 +56,8 @@ class OrganizationAccessCheckerTest {
 		representative = userRepository.save(User.create("01099990001", "encoded", "대표자", false, LocalDateTime.now()));
 		operator = userRepository.save(User.create("01099990003", "encoded", "운영진", false, LocalDateTime.now()));
 		outsider = userRepository.save(User.create("01099990002", "encoded", "외부인", false, LocalDateTime.now()));
-		organization = organizationService.createOrganization(representative.getId(),
-			SeedFixtures.createOrganizationInput());
+		organization = OrganizationTestFixtures.create(organizationService, emailCodeRepository, representative.getId(),
+			OrganizationTestFixtures.unionClub());
 		memberRepository.save(Member.create(organization, operator, null, MemberRole.OPERATOR));
 	}
 
@@ -91,12 +96,24 @@ class OrganizationAccessCheckerTest {
 	}
 
 	@Test
+	@DisplayName("operatorOrganizationIds는 소속된 단체 id만 돌려주고, userId가 null이거나 단체 목록이 비면 빈 Set이다")
+	void operatorOrganizationIdsReturnsOnlyManageableOrganizations() {
+		Organization other = OrganizationTestFixtures.create(organizationService, emailCodeRepository,
+			outsider.getId(), OrganizationTestFixtures.unionClub());
+
+		assertThat(accessChecker.operatorOrganizationIds(operator.getId(), List.of(organization, other)))
+			.containsExactly(organization.getId());
+		assertThat(accessChecker.operatorOrganizationIds(null, List.of(organization))).isEmpty();
+		assertThat(accessChecker.operatorOrganizationIds(operator.getId(), List.of())).isEmpty();
+	}
+
+	@Test
 	@DisplayName("getOrganization은 저장된 단체를 돌려준다")
 	void getOrganization() {
 		Organization found = accessChecker.getOrganization(organization.getId());
 
 		assertThat(found.getId()).isEqualTo(organization.getId());
-		assertThat(found.getName()).isEqualTo(SeedFixtures.ORGANIZATION_NAME);
+		assertThat(found.getName()).isEqualTo(organization.getName());
 	}
 
 	@Test

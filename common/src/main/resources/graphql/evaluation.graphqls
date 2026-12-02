@@ -22,8 +22,25 @@ extend type Query {
         sort: ApplicationSort = SUBMITTED_DESC
     ): [DocEvaluationApplicationRow!]!
 
+    """
+    지원자 관리 화면의 지원서 목록, 공고 단체 운영진만. 제출된 지원서만 나오고 page는 1부터, 한 쪽에 10건.
+    공고 없으면 POSTING_404, 운영진 아니면 COMMON_403, page가 1 미만이거나 positionId가 이 공고 포지션이 아니면 COMMON_400
+    """
+    postingApplications(
+        postingId: ID!
+        "포지션 탭, null이면 전체. 포지션 없는 모집은 항상 null"
+        positionId: ID
+        "지원자 이름 부분 일치. 탭 숫자도 이 검색어 기준으로 센다"
+        keyword: String
+        sort: ApplicationSort = SUBMITTED_DESC
+        page: Int = 1
+    ): PostingApplicationPage!
+
     "이 지원서에 내가 쓴 서류 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
     myDocEvaluation(applicationId: ID!): DocEvaluation
+
+    "이 공고의 서류 평가자 목록, 공고 단체 운영진만. 지정 순서대로 나온다. 공고 없으면 POSTING_404, 운영진 아니면 COMMON_403"
+    reviewers(postingId: ID!): [Reviewer!]!
 }
 
 extend type Mutation {
@@ -34,6 +51,14 @@ extend type Mutation {
     입력이 틀리면 COMMON_400이고 reason은 OPINION_REQUIRED, SCORE_REQUIRED, INVALID_SCORE, MEMO_TOO_LONG, QUESTION_NOT_IN_POSTING
     """
     saveDocEvaluation(input: SaveDocEvaluationInput!, submit: Boolean!): SaveDocEvaluationPayload!
+
+    """
+    포지션별 서류 평가자 지정. 보낸 목록으로 이 공고의 평가자 전체를 교체하고 교체된 전체 목록을 돌려준다. 빈 배열이면 전부 해제.
+    이번에 새로 지정된 운영진에게만 EVALUATION_REQUEST 알림을 보낸다.
+    공고 없으면 POSTING_404, 운영진 아니면 COMMON_403, 서류 결과 확정 뒤면 EVALUATION_423.
+    입력이 틀리면 COMMON_400이고 reason은 POSTING_NOT_PUBLISHED, POSITION_NOT_IN_POSTING, POSITION_DUPLICATED, MEMBER_NOT_IN_ORGANIZATION
+    """
+    assignReviewers(postingId: ID!, input: [ReviewerInput!]!): [Reviewer!]!
 }
 
 "서류 평가 목록 탭"
@@ -95,6 +120,25 @@ type DocEvaluationTabCounts {
     evaluated: Int!
 }
 
+type PostingApplicationPage {
+    rows: [PostingApplicationRow!]!
+    "전체 탭 숫자. 검색어만 적용하고 포지션 탭은 무시"
+    totalCount: Int!
+    "검색어만 적용한 포지션별 건수, 공고의 포지션 순서대로. 포지션 없는 모집이면 빈 배열"
+    positionCounts: [PositionCount!]!
+    page: Int!
+    "포지션 탭과 검색어를 모두 적용한 건수로 센 쪽 수. 결과가 없으면 0"
+    totalPages: Int!
+}
+
+type PostingApplicationRow {
+    application: Application!
+    "운영진이 지정한 서류 결과. 지원자에게 가려지는 application.docResult와 달리 공고 단계와 상관없이 실제 값"
+    docResult: DocResult!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 결과 발표 전에도 실제 값"
+    finalResult: FinalResult!
+}
+
 "포지션별 지원서 수. 지원자 관리, 서류 평가, 취합 목록이 같이 쓴다"
 type PositionCount {
     position: Position!
@@ -104,10 +148,18 @@ type PositionCount {
 input SaveDocEvaluationInput {
     applicationId: ID!
     opinion: Opinion
-    "posting.docScorePerQuestion = true일 때만 쓴다. 아니면 보내도 저장하지 않는다"
+    "posting.docScorePerQuestion = true일 때만 쓴다. 저장 버튼에서는 답변이 있는 문항의 점수가 필수이며 파일/링크 문항과 빈 답변은 제외한다. false이면 점수 범위, 소속, 중복을 검증하지 않고 저장하지 않는다"
     scores: [DocScoreInput!]
     "최대 300자"
     memo: String
+}
+
+"포지션 하나의 서류 평가자"
+input ReviewerInput {
+    "null이면 전체 포지션. 포지션 없는 모집은 항상 null. 한 요청에 같은 값이 두 번 나오면 POSITION_DUPLICATED"
+    positionId: ID
+    "이 단체 소속 운영진의 Member id. 같은 id가 두 번 나오면 한 번만 지정한다"
+    memberIds: [ID!]!
 }
 
 input DocScoreInput {
@@ -170,18 +222,21 @@ type InterviewEvaluation {
     application: Application!
     "평가한 운영진"
     member: Member!
+    status: InterviewEvaluationStatus!
+    "자동 저장만 된 작성 중 상태에서는 null일 수 있음"
     opinion: Opinion
-    "종합 메모"
+    "종합 메모, 최대 300자"
     memo: String
     "질문별 점수와 메모, 점수는 posting.interviewScorePerQuestion = true일 때만"
     scores: [InterviewScore!]!
-    "null = 작성 중"
+    "처음 SAVED가 된 시각, null = 작성 중"
     submittedAt: DateTime
     updatedAt: DateTime!
 }
 
 "등록된 면접 질문이면 question, 면접 중 즉석 질문이면 customQuestion을 채움"
 type InterviewScore {
+    "즉석 질문이거나 등록 질문이 지워졌으면 null"
     question: InterviewQuestion
     customQuestion: String
     score: Int
@@ -233,6 +288,8 @@ type DocEvaluationSummaryRow {
     운영진이 지정한 서류 결과. 지원자에게 가려지는 application.docResult와 달리 공고 단계와 상관없이 실제 값
     """
     docResult: DocResult!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 실제 값이고, 서류 합격자가 아니면 PENDING. 면접 없는 공고는 이 화면에서 고른다"
+    finalResult: FinalResult!
     """
     공고 전체에서의 순위 (탭, 필터, 검색, 정렬과 무관). 운영진 전원이 평가를 저장한 지원자끼리만 매기고 아니면 null.
     평균 점수 높은 순, 같으면 합격 의견 많은 순, 그다음 먼저 제출한 순. 점수를 안 쓰는 공고는 합격 의견 수부터 비교
@@ -322,4 +379,170 @@ extend type Mutation {
     NOT_ALL_EVALUATED(평가가 덜 끝남), RESULT_NOT_SELECTED(결과를 안 고른 지원자가 남음), HOLD_REMAINING(보류가 남음) 순으로 먼저 걸리는 것
     """
     confirmDocResult(postingId: ID!): ConfirmDocResultPayload!
+}
+
+# 최종 결과 지정, 확정 (#109)
+
+"공고 전체 최종 결과 현황. 대상은 제출된 지원서 중 서류 합격자"
+type FinalResultSummary {
+    "서류 합격자 수"
+    totalCount: Int!
+    passCount: Int!
+    failCount: Int!
+    "최종 결과를 아직 고르지 않은 서류 합격자 수"
+    pendingCount: Int!
+    "최종 결과를 고르는 단계이고 미선택이 없으며 아직 확정 전이면 true. 서류 합격자가 0명이어도 true"
+    canConfirm: Boolean!
+    "최종 결과 확정 시각, null = 미확정"
+    finalResultConfirmedAt: DateTime
+}
+
+type SetFinalResultPayload {
+    "지원서 id 순"
+    applications: [Application!]!
+    "방금 지정한 최종 결과 (application.finalResult는 결과 발표 전까지 PENDING으로 가려짐)"
+    finalResult: FinalResult!
+    summary: FinalResultSummary!
+}
+
+type ConfirmFinalResultPayload {
+    posting: Posting!
+    summary: FinalResultSummary!
+}
+
+extend type Query {
+    "최종 결과 현황. 공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 공고가 없으면 POSTING_404"
+    finalResultSummary(postingId: ID!): FinalResultSummary!
+}
+
+extend type Mutation {
+    """
+    서류 합격자 여러 명에게 같은 최종 결과를 한 번에 지정. 같은 값을 다시 보내도 성공.
+    면접 공고는 INTERVIEW 단계에서, 면접 없는 공고는 서류 결과 확정 뒤 DOC_REVIEW 또는 DOC_RESULT_NOTICE 단계에서 고른다.
+    applicationIds가 비었거나 다른 공고의 지원서가 섞였거나 result가 PENDING이면 COMMON_400,
+    지원서가 없거나 제출 전이면 EVALUATION_404, 운영진이 아니면 COMMON_403, 최종 결과 확정 후면 EVALUATION_423.
+    EVALUATION_409의 reason은 NOT_RESULT_STAGE(최종 결과를 고르는 단계가 아님), NOT_DOC_PASSED(서류 합격자가 아닌 지원서가 있음)
+    """
+    setFinalResult(applicationIds: [ID!]!, result: FinalResult!): SetFinalResultPayload!
+    """
+    최종 결과 확정. 확정 후에는 최종 결과를 바꿀 수 없고, 확정해야 공고를 FINAL_RESULT로 넘기고 최종 결과 안내를 보낼 수 있다.
+    운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404, 이미 확정했으면 EVALUATION_423.
+    조건이 안 되면 EVALUATION_422이고 reason은 NOT_RESULT_STAGE(최종 결과를 고르는 단계가 아님),
+    RESULT_NOT_SELECTED(최종 결과를 안 고른 서류 합격자가 남음) 순으로 먼저 걸리는 것
+    """
+    confirmFinalResult(postingId: ID!): ConfirmFinalResultPayload!
+}
+
+# 면접 평가, 면접 평가 취합 (#108)
+
+"면접 평가 1건의 저장 상태"
+enum InterviewEvaluationStatus {
+    "자동 저장만 됨"
+    DRAFT
+    "저장 버튼으로 저장함"
+    SAVED
+}
+
+input InterviewEvaluationInput {
+    opinion: Opinion
+    "종합 메모, 최대 300자"
+    memo: String
+    "질문별 점수와 메모. 점수는 posting.interviewScorePerQuestion = true일 때만 저장하고 아니면 메모만 남긴다"
+    scores: [InterviewScoreInput!]
+    "false는 자동 저장(DRAFT)이라 비어 있어도 되고, true는 저장 버튼(SAVED)이라 의견과 점수를 검사한다. 이미 SAVED인 평가는 false여도 true처럼 검사한다"
+    submit: Boolean = false
+}
+
+"questionId와 questionText 중 하나만 보낸다"
+input InterviewScoreInput {
+    "등록된 면접 질문 id"
+    questionId: ID
+    "면접 중 즉석으로 한 질문, 최대 300자"
+    questionText: String
+    "1~5점"
+    score: Int
+    "질문별 메모, 최대 300자"
+    memo: String
+}
+
+"면접 평가 취합 화면 탭. ALL은 최종 결과를 고르지 않은(PENDING) 지원자까지 포함"
+enum FinalResultTab {
+    ALL
+    PASS
+    FAIL
+}
+
+type FinalResultTabCounts {
+    all: Int!
+    pass: Int!
+    fail: Int!
+}
+
+"면접 평가 취합 목록의 지원자 한 줄"
+type InterviewEvaluationSummaryRow {
+    application: Application!
+    "운영진이 지정한 최종 결과. application.finalResult와 달리 결과 발표 전에도 실제 값"
+    finalResult: FinalResult!
+    "배정된 면접 칸, 아직 배정 전이면 null"
+    interview: Interview
+    """
+    공고 전체에서의 순위 (탭, 필터, 검색, 정렬과 무관). 그 지원자의 면접관 전원이 평가를 저장한 지원자끼리만 매기고 아니면 null.
+    평균 점수 높은 순, 같으면 합격 의견 많은 순, 그다음 먼저 제출한 순. 점수를 안 쓰는 공고는 합격 의견 수부터 비교
+    """
+    rank: Int
+    """
+    면접관별 질문 평균의 평균, 소수 둘째 자리까지 반올림. 저장된 평가만 계산.
+    posting.interviewScorePerQuestion = false이거나 저장된 점수가 없으면 null
+    """
+    averageScore: Float
+    "notEvaluated는 그 지원자의 면접관 중 아직 저장하지 않은 수"
+    opinionCounts: OpinionCounts!
+    "그 지원자 면접 칸의 면접관 전원이 평가를 저장했는지. 면접관이 없으면 false"
+    evaluationComplete: Boolean!
+}
+
+"면접 평가 취합 목록 한 페이지 (10건). 대상은 제출된 지원서 중 서류 합격자"
+type InterviewEvaluationSummaryPage {
+    rows: [InterviewEvaluationSummaryRow!]!
+    "탭, 포지션, 검색어를 모두 적용한 건수"
+    totalCount: Int!
+    "포지션과 검색어만 적용한 탭별 건수"
+    tabCounts: FinalResultTabCounts!
+    "검색어만 적용한 포지션별 건수, 포지션 없는 모집이면 빈 배열"
+    positionCounts: [PositionCount!]!
+    "1부터 시작"
+    page: Int!
+    totalPages: Int!
+    "필터와 상관없이 공고 전체 기준"
+    summary: FinalResultSummary!
+}
+
+extend type Query {
+    "이 지원서에 내가 쓴 면접 평가, 아직 없으면 null. 지원서가 없거나 제출 전이면 EVALUATION_404, 운영진 아니면 COMMON_403"
+    myInterviewEvaluation(applicationId: ID!): InterviewEvaluation
+    """
+    지원서 한 건에 면접관이 저장한 면접 평가 목록. 작성 중인 평가, 단체를 나간 운영진의 평가, 지금 그 지원자 면접 칸의 면접관이 아닌 운영진의 평가는 뺀다 (취합과 같은 기준).
+    공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 지원서가 없거나 제출 전이면 EVALUATION_404
+    """
+    interviewEvaluations(applicationId: ID!): [InterviewEvaluation!]!
+    """
+    면접 평가 취합 목록. 공고 단체 운영진만 조회 가능하고 아니면 COMMON_403. 공고가 없으면 POSTING_404.
+    면접 없는 공고면 COMMON_400(reason: NO_INTERVIEW). page가 1보다 작거나 positionIds에 이 공고의 포지션이 아닌 id가 있으면 COMMON_400.
+    sort를 비우면 점수를 쓰는 공고는 SCORE_DESC, 아니면 PASS_OPINION_DESC. keyword는 지원자 이름 검색
+    """
+    interviewEvaluationSummary(postingId: ID!, tab: FinalResultTab = ALL, positionIds: [ID!], keyword: String, sort: DocSummarySort, page: Int = 1): InterviewEvaluationSummaryPage!
+}
+
+extend type Mutation {
+    """
+    면접 평가 저장. 그 지원자 면접 칸에 배정된 면접관만 쓸 수 있다. 보낸 값으로 전체를 덮어쓴다.
+    SAVED인 평가는 자동 저장해도 SAVED로 남고, 그래서 저장 버튼과 같이 의견과 점수를 검사한다.
+    운영진이 지운 등록 질문의 점수를 보내면 오류 없이 버린다.
+    SAVED로 저장하고 점수를 쓰는 공고면 그 지원자 포지션에 해당하는 등록 질문마다 점수가 있어야 한다.
+    지원서가 없거나 제출 전이면 EVALUATION_404, 운영진이 아니거나 그 지원자의 면접관이 아니면 COMMON_403, 최종 결과 확정 뒤면 EVALUATION_423.
+    입력이 틀리면 COMMON_400이고 reason은 NO_INTERVIEW, OPINION_REQUIRED, SCORE_REQUIRED, INVALID_SCORE, MEMO_TOO_LONG,
+    QUESTION_REQUIRED(questionId와 questionText를 둘 다 보내거나 둘 다 안 보냄), QUESTION_TOO_LONG, QUESTION_NOT_IN_POSTING.
+    같은 questionId를 두 번 보내면 reason 없는 COMMON_400
+    """
+    saveInterviewEvaluation(applicationId: ID!, input: InterviewEvaluationInput!): InterviewEvaluation!
 }

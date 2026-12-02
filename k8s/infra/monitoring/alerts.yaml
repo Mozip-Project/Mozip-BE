@@ -1,0 +1,235 @@
+apiVersion: 1
+groups:
+- orgId: 1
+  name: mozip-cluster
+  folder: Mozip
+  interval: 1m
+  rules:
+  - uid: mozip-api-error-burst
+    title: API ERROR 로그 증가
+    condition: B
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: loki
+      model:
+        datasource:
+          type: loki
+          uid: loki
+        expr: sum by (namespace) (count_over_time({job="kubernetes-pods",namespace=~"mozip|mozip-dev",app="mozip-api"}
+          |~ `(?i)("level"\s*:\s*"error"|\sERROR\s)` [5m]))
+        instant: true
+        queryType: instant
+        refId: A
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            params:
+            - 4
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - B
+          reducer:
+            type: last
+            params: []
+          type: query
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    annotations:
+      summary: '{{ $labels.namespace }} API ERROR 로그 증가'
+      description: 최근 5분 ERROR 로그가 5건 이상인 상태가 2분 지속됐습니다. 예외 로그와 접근 로그를 함께 확인하세요.
+      __dashboardUid__: mozip-logs
+      __panelId__: '1'
+    labels:
+      service: mozip
+      severity: warning
+    isPaused: false
+  - uid: mozip-container-backoff
+    title: 컨테이너 재시작 BackOff
+    condition: B
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: loki
+      model:
+        datasource:
+          type: loki
+          uid: loki
+        expr: sum by (namespace, name) (count_over_time({job="kubernetes-events"}
+          | json | reason="BackOff" | message=~"(?i).*restarting failed container.*"
+          | __error__="" [5m]))
+        instant: true
+        queryType: instant
+        refId: A
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - B
+          reducer:
+            type: last
+            params: []
+          type: query
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    annotations:
+      summary: '{{ $labels.namespace }} / {{ $labels.name }} 재시작 BackOff'
+      description: Kubernetes BackOff 이벤트가 반복 관측됩니다. 재시작 횟수 지표가 아닌 이벤트 기반 감지입니다. 컨테이너
+        종료 원인과 이전 로그를 확인하세요.
+      __dashboardUid__: mozip-logs
+      __panelId__: '3'
+    labels:
+      service: mozip
+      severity: warning
+    isPaused: false
+  - uid: api-log-absent-mozip
+    title: API 로그 없음 (mozip)
+    condition: B
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: loki
+      model:
+        datasource:
+          type: loki
+          uid: loki
+        expr: absent_over_time({job="kubernetes-pods",namespace="mozip",app="mozip-api"}[15m])
+        instant: true
+        queryType: instant
+        refId: A
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - B
+          reducer:
+            type: last
+            params: []
+          type: query
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    annotations:
+      summary: mozip API 로그가 15분 이상 없습니다
+      description: 헬스 체크는 앱 로그에서 제외됩니다. 정상적인 무트래픽 상태에서도 발생할 수 있으며 서버 다운을 확정하지 않습니다.
+        API 상태, 최근 트래픽, Alloy와 Loki 수집 상태를 함께 확인하세요.
+      __dashboardUid__: mozip-logs
+      __panelId__: '2'
+    labels:
+      service: mozip
+      severity: warning
+      namespace: mozip
+    isPaused: false
+  - uid: api-log-absent-mozip-dev
+    title: API 로그 없음 (mozip-dev)
+    condition: B
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 86400
+        to: 0
+      datasourceUid: loki
+      model:
+        datasource:
+          type: loki
+          uid: loki
+        expr: absent_over_time({job="kubernetes-pods",namespace="mozip-dev",app="mozip-api"}[24h])
+        instant: true
+        queryType: instant
+        refId: A
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: threshold
+        expression: A
+        conditions:
+        - evaluator:
+            params:
+            - 0
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - B
+          reducer:
+            type: last
+            params: []
+          type: query
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    annotations:
+      summary: mozip-dev API 로그가 24시간 이상 없습니다
+      description: dev는 트래픽이 적어 기준을 24시간으로 둡니다. 헬스 체크는 앱 로그에서 제외되며 서버 다운을 확정하지 않습니다.
+        API 상태, 최근 트래픽, Alloy와 Loki 수집 상태를 함께 확인하세요.
+      __dashboardUid__: mozip-logs
+      __panelId__: '2'
+    labels:
+      service: mozip
+      severity: warning
+      namespace: mozip-dev
+    isPaused: false

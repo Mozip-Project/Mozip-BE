@@ -1,8 +1,10 @@
 package com.mozip.domain.organization.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -16,16 +18,21 @@ import org.springframework.boot.graphql.test.autoconfigure.tester.AutoConfigureH
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.graphql.execution.ErrorType;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.organization.OrganizationTestFixtures;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.Team;
 import com.mozip.domain.organization.repository.MemberRepository;
+import com.mozip.domain.organization.repository.OrganizationEmailVerificationCodeRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
 import com.mozip.domain.organization.repository.TeamRepository;
 import com.mozip.domain.school.entity.School;
@@ -86,6 +93,15 @@ class OrganizationGraphqlControllerTest {
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
+	@MockitoBean
+	private FileService fileService;
+
+	@Autowired
+	private OrganizationEmailVerificationCodeRepository emailCodeRepository;
+
+	@Autowired
+	private StringRedisTemplate redisTemplate;
+
 	private static final String ME = """
 		{
 			me {
@@ -118,7 +134,7 @@ class OrganizationGraphqlControllerTest {
 		HttpGraphQlTester asUser = asUser(user);
 
 		String organizationId = asUser.document(CREATE)
-			.variable("input", Map.of(
+			.variable("input", registration(
 				"name", "총학생회",
 				"type", "STUDENT_COUNCIL",
 				"councilLevel", "COLLEGE",
@@ -147,7 +163,7 @@ class OrganizationGraphqlControllerTest {
 		asUser.document("query($id: ID!) { organization(id: $id) { name councilLevel school { name } proofLink } }")
 			.variable("id", organizationId)
 			.execute()
-			.path("organization.name").entity(String.class).isEqualTo("총학생회")
+			.path("organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("총학생회 "))
 			.path("organization.councilLevel").entity(String.class).isEqualTo("COLLEGE")
 			.path("organization.school.name").entity(String.class).isEqualTo("테스트대학교")
 			.path("organization.proofLink").entity(String.class).isEqualTo("https://example.com/proof");
@@ -169,7 +185,7 @@ class OrganizationGraphqlControllerTest {
 		graphQlTester.document("query($id: ID!) { organization(id: $id) { name proofLink proofFileUrl } }")
 			.variable("id", organizationId)
 			.execute()
-			.path("organization.name").entity(String.class).isEqualTo("동아리")
+			.path("organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("동아리 "))
 			.path("organization.proofLink").valueIsNull()
 			.path("organization.proofFileUrl").valueIsNull();
 
@@ -208,9 +224,9 @@ class OrganizationGraphqlControllerTest {
 			.variable("id", organizationId)
 			.execute()
 			.errors().verify()
-			.path("organization.members[0].organization.name").entity(String.class).isEqualTo("동아리")
+			.path("organization.members[0].organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("동아리 "))
 			.path("organization.members[0].user.school.name").entity(String.class).isEqualTo("중첩대학교")
-			.path("organization.teams[0].organization.name").entity(String.class).isEqualTo("동아리");
+			.path("organization.teams[0].organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("동아리 "));
 	}
 
 	@Test
@@ -219,7 +235,7 @@ class OrganizationGraphqlControllerTest {
 		User user = saveUser();
 		HttpGraphQlTester asUser = asUser(user);
 		String organizationId = asUser.document(CREATE)
-			.variable("input", Map.of("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 		Map<String, Object> input = Map.of(
@@ -265,12 +281,28 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("기존 자동완성 API로 IT 이외 직무와 영문 직무도 조회한다")
+	void suggestsJobKeywordsThroughGraphql() {
+		asUser(saveUser()).document("""
+			query {
+				it: keywordSuggestions(prefix: "백엔드")
+				medical: keywordSuggestions(prefix: "간호")
+				english: keywordSuggestions(prefix: "java")
+			}
+			""")
+			.execute()
+			.path("it").entityList(String.class).contains("백엔드/서버개발")
+			.path("medical").entityList(String.class).contains("간호사")
+			.path("english").entityList(String.class).contains("Java", "Javascript");
+	}
+
+	@Test
 	@DisplayName("키워드가 10개를 넘으면 COMMON_400과 피그마 문구의 fieldErrors로 응답한다")
 	void tooManyKeywords() {
 		User user = saveUser();
 		HttpGraphQlTester asUser = asUser(user);
 		String organizationId = asUser.document(CREATE)
-			.variable("input", Map.of("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 		List<String> keywords = IntStream.rangeClosed(1, 11).mapToObj(i -> "키워드" + i).toList();
@@ -314,7 +346,7 @@ class OrganizationGraphqlControllerTest {
 		HttpGraphQlTester asRepresentative = asUser(representative);
 		HttpGraphQlTester asOperator = asUser(operator);
 		String organizationId = asRepresentative.document(CREATE)
-			.variable("input", Map.of("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
@@ -328,7 +360,7 @@ class OrganizationGraphqlControllerTest {
 			.path("members[0].user.id").entity(String.class).isEqualTo(representative.getId().toString())
 			.path("members[1].id").entity(String.class).isEqualTo(operatorMember.getId().toString())
 			.path("members[1].team").valueIsNull()
-			.path("members[1].organization.name").entity(String.class).isEqualTo("모집 동아리");
+			.path("members[1].organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("모집 동아리 "));
 
 		asUser(saveUser()).document(MEMBERS)
 			.variable("organizationId", organizationId)
@@ -362,7 +394,7 @@ class OrganizationGraphqlControllerTest {
 		User representative = saveUser();
 		HttpGraphQlTester asRepresentative = asUser(representative);
 		String organizationId = asRepresentative.document(CREATE)
-			.variable("input", Map.of("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "모집 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 		String representativeMemberId = asRepresentative.document(MEMBERS)
@@ -400,25 +432,20 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
-	@DisplayName("학생회인데 세부 구분이 없으면 COMMON_400에 reason COUNCIL_LEVEL_REQUIRED를 담는다")
-	void councilLevelRequired() {
+	@DisplayName("학생회는 세부 구분 없이 만들 수 있고 councilLevel은 null이다")
+	void councilLevelOptional() {
 		asUser(saveUser()).document(CREATE)
-			.variable("input", Map.of("name", "총학생회", "type", "STUDENT_COUNCIL", "scope", "UNION"))
+			.variable("input", registration("name", "총학생회", "type", "STUDENT_COUNCIL", "scope", "UNION"))
 			.execute()
-			.errors()
-			.satisfy(errors -> {
-				assertThat(errors.getFirst().getErrorType()).isEqualTo(ErrorType.BAD_REQUEST);
-				assertThat(errors.getFirst().getExtensions())
-					.containsEntry("code", "COMMON_400")
-					.containsEntry("reason", "COUNCIL_LEVEL_REQUIRED");
-			});
+			.errors().verify()
+			.path("createOrganization.councilLevel").valueIsNull();
 	}
 
 	@Test
 	@DisplayName("이름이 비어 있으면 COMMON_400과 fieldErrors로 응답한다")
 	void blankName() {
 		asUser(saveUser()).document(CREATE)
-			.variable("input", Map.of("name", " ", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", " ", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.errors()
 			.satisfy(errors -> {
@@ -437,7 +464,7 @@ class OrganizationGraphqlControllerTest {
 		User invitee = saveUser();
 		HttpGraphQlTester asRepresentative = asUser(representative);
 		String organizationId = asRepresentative.document(CREATE)
-			.variable("input", Map.of("name", "초대 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "초대 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 
@@ -501,7 +528,7 @@ class OrganizationGraphqlControllerTest {
 		User operator = saveUser();
 		HttpGraphQlTester asRepresentative = asUser(representative);
 		String organizationId = asRepresentative.document(CREATE)
-			.variable("input", Map.of("name", "인수 동아리", "type", "CLUB", "scope", "UNION"))
+			.variable("input", registration("name", "인수 동아리", "type", "CLUB", "scope", "UNION"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
 		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
@@ -515,7 +542,7 @@ class OrganizationGraphqlControllerTest {
 			.variable("memberId", operatorMember.getId().toString())
 			.execute()
 			.path("requestRepresentativeTransfer.status").entity(String.class).isEqualTo("PENDING")
-			.path("requestRepresentativeTransfer.organization.name").entity(String.class).isEqualTo("인수 동아리")
+			.path("requestRepresentativeTransfer.organization.name").entity(String.class).satisfies(name -> assertThat(name).startsWith("인수 동아리 "))
 			.path("requestRepresentativeTransfer.from.user.name").entity(String.class).isEqualTo("테스트")
 			.path("requestRepresentativeTransfer.to.user.id").entity(String.class).isEqualTo(operator.getId().toString())
 			.path("requestRepresentativeTransfer.to.team.name").entity(String.class).isEqualTo("기획팀")
@@ -538,7 +565,7 @@ class OrganizationGraphqlControllerTest {
 
 	private String createOrganization(HttpGraphQlTester asUser) {
 		return asUser.document(CREATE)
-			.variable("input", Map.of("name", "동아리", "type", "CLUB", "scope", "UNION",
+			.variable("input", registration("name", "동아리", "type", "CLUB", "scope", "UNION",
 				"proofLink", "https://example.com/proof"))
 			.execute()
 			.path("createOrganization.id").entity(String.class).get();
@@ -634,11 +661,292 @@ class OrganizationGraphqlControllerTest {
 	@DisplayName("증빙 링크가 http, https 주소가 아니면 COMMON_400이다")
 	void proofLinkMustBeHttp() {
 		asUser(saveUser()).document(CREATE)
-			.variable("input", Map.of("name", "동아리", "type", "CLUB", "scope", "UNION",
+			.variable("input", registration("name", "동아리", "type", "CLUB", "scope", "UNION",
 				"proofLink", "javascript:alert(1)"))
 			.execute()
 			.errors()
 			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400"));
+	}
+
+	@Test
+	@DisplayName("증빙 파일 fileKey로 등록하면 운영진에게는 presigned GET URL로, 그 외에는 null로 보인다")
+	void createOrganizationWithProofFileKeyPresignsForOperatorOnly() {
+		String fileKey = "org-proof/2026/02/proof.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/proof.pdf");
+		User user = saveUser();
+
+		String organizationId = asUser(user).document(CREATE)
+			.variable("input", registration("name", "증빙 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.proofFileUrl").entity(String.class)
+			.isEqualTo("https://presigned.example/proof.pdf")
+			.path("createOrganization.id").entity(String.class).get();
+		approve(organizationId);
+
+		graphQlTester.document("query($id: ID!) { organization(id: $id) { proofFileUrl } }")
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileUrl").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("증빙 파일 키는 소속 운영진에게만 보이고, 예전 URL만 있는 데이터는 null이다")
+	void proofFileKeyVisibleToOperatorOnly() {
+		String fileKey = "org-proof/2026/02/visible.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+
+		String organizationId = asUser.document(CREATE)
+			.variable("input", registration("name", "증빙 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.id").entity(String.class).get();
+		approve(organizationId);
+
+		String query = "query($id: ID!) { organization(id: $id) { proofFileKey } }";
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").entity(String.class).isEqualTo(fileKey);
+
+		graphQlTester.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+
+		asUser(saveUser()).document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+
+		jdbcTemplate.update(
+			"update organizations set proof_file_url = 'https://legacy.example/proof.pdf', proof_file_key = null where id = ?",
+			Long.valueOf(organizationId));
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("재등록 때 조회한 proofFileKey를 그대로 다시 보내면 증빙 파일이 유지된다")
+	void resubmitWithSameProofFileKeyKeepsFile() {
+		String fileKey = "org-proof/2026/02/resubmit.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/resubmit.pdf");
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+
+		String organizationId = asUser.document(CREATE)
+			.variable("input", registration("name", "재등록 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.id").entity(String.class).get();
+		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
+		organization.reject("증빙 자료가 확인되지 않습니다.");
+		organizationRepository.save(organization);
+
+		String fetchedFileKey = asUser.document("query($id: ID!) { organization(id: $id) { proofFileKey } }")
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").entity(String.class).get();
+		assertThat(fetchedFileKey).isEqualTo(fileKey);
+
+		String resubmit = """
+			mutation($id: ID!, $input: ResubmitOrganizationInput!) {
+				resubmitOrganization(id: $id, input: $input) { reviewStatus proofFileKey proofFileUrl }
+			}
+			""";
+		Map<String, Object> input = Map.of("name", organization.getName(), "type", "CLUB", "scope", "UNION",
+			"proofFileKey", fetchedFileKey, "email", organization.getEmail());
+
+		asUser.document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors().verify()
+			.path("resubmitOrganization.reviewStatus").entity(String.class).isEqualTo("PENDING")
+			.path("resubmitOrganization.proofFileKey").entity(String.class).isEqualTo(fileKey)
+			.path("resubmitOrganization.proofFileUrl").entity(String.class).isEqualTo("https://presigned.example/resubmit.pdf");
+	}
+
+	@Test
+	@DisplayName("다른 purpose로 발급받은 fileKey로 등록하면 COMMON_400이다")
+	void createOrganizationRejectsProofFileKeyWithWrongPrefix() {
+		asUser(saveUser()).document(CREATE)
+			.variable("input", registration("name", "동아리", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", "application-attachment/2026/02/a.pdf"))
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_400"));
+	}
+
+	@Test
+	@DisplayName("메일 인증번호를 요청해 확인하면 그 메일로 단체를 만들 수 있고, 같은 이름은 더 이상 쓸 수 없다")
+	void verifyEmailThenCreate() {
+		HttpGraphQlTester asUser = asUser(saveUser());
+		String email = OrganizationTestFixtures.randomEmail();
+		String name = OrganizationTestFixtures.randomName();
+
+		asUser.document("query($name: String!) { organizationNameAvailable(name: $name) }")
+			.variable("name", name)
+			.execute()
+			.path("organizationNameAvailable").entity(Boolean.class).isEqualTo(true);
+		asUser.document("mutation($email: String!) { requestOrganizationEmailVerification(email: $email) }")
+			.variable("email", " " + email.toUpperCase() + " ")
+			.execute()
+			.path("requestOrganizationEmailVerification").entity(Boolean.class).isEqualTo(true);
+		asUser.document("mutation($email: String!) { requestOrganizationEmailVerification(email: $email) }")
+			.variable("email", email)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "ORG_429"));
+
+		String verify = "mutation($email: String!, $code: String!) { verifyOrganizationEmail(email: $email, code: $code) }";
+		asUser.document(verify)
+			.variable("email", email)
+			.variable("code", "wrong")
+			.execute()
+			.path("verifyOrganizationEmail").entity(Boolean.class).isEqualTo(false);
+		String code = redisTemplate.opsForValue().get("organization:verify:code:" + email);
+		asUser.document(verify)
+			.variable("email", email)
+			.variable("code", code)
+			.execute()
+			.path("verifyOrganizationEmail").entity(Boolean.class).isEqualTo(true);
+
+		asUser.document(CREATE)
+			.variable("input", Map.of("name", name, "type", "CLUB", "scope", "UNION", "email", email))
+			.execute()
+			.errors().verify()
+			.path("createOrganization.reviewStatus").entity(String.class).isEqualTo("PENDING");
+
+		asUser.document("query($name: String!) { organizationNameAvailable(name: $name) }")
+			.variable("name", " " + name.toUpperCase() + " ")
+			.execute()
+			.path("organizationNameAvailable").entity(Boolean.class).isEqualTo(false);
+		asUser.document("mutation($email: String!) { requestOrganizationEmailVerification(email: $email) }")
+			.variable("email", email)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions())
+				.containsEntry("code", "ORG_409")
+				.containsEntry("reason", "EMAIL_ALREADY_USED"));
+	}
+
+	@Test
+	@DisplayName("메일 인증을 하지 않으면 COMMON_400 EMAIL_NOT_VERIFIED다")
+	void createWithoutVerifiedEmail() {
+		asUser(saveUser()).document(CREATE)
+			.variable("input", Map.of("name", OrganizationTestFixtures.randomName(), "type", "CLUB", "scope", "UNION",
+				"email", OrganizationTestFixtures.randomEmail()))
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions())
+				.containsEntry("code", "COMMON_400")
+				.containsEntry("reason", "EMAIL_NOT_VERIFIED"));
+	}
+
+	@Test
+	@DisplayName("미승인된 단체를 대표자가 다시 등록하면 PENDING이 되고 rejectReason은 지워진다")
+	void resubmitOrganization() {
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+		String organizationId = createOrganization(asUser);
+		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
+		organization.reject("증빙 자료가 확인되지 않습니다.");
+		organizationRepository.save(organization);
+		String resubmit = """
+			mutation($id: ID!, $input: ResubmitOrganizationInput!) {
+				resubmitOrganization(id: $id, input: $input) { name reviewStatus rejectReason proofLink }
+			}
+			""";
+		Map<String, Object> input = Map.of("name", organization.getName(), "type", "CLUB", "scope", "UNION",
+			"proofLink", "https://example.com/new", "email", organization.getEmail());
+
+		asUser(saveUser()).document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
+		asUser.document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors().verify()
+			.path("resubmitOrganization.reviewStatus").entity(String.class).isEqualTo("PENDING")
+			.path("resubmitOrganization.rejectReason").valueIsNull()
+			.path("resubmitOrganization.proofLink").entity(String.class).isEqualTo("https://example.com/new");
+		asUser.document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions())
+				.containsEntry("code", "ORG_409")
+				.containsEntry("reason", "NOT_REJECTED"));
+	}
+
+	@Test
+	@DisplayName("승인된 단체의 운영진이 개설 안내를 확인하면 approvalNoticeSeenAt이 채워지고 외부인에게는 null이다")
+	void markApprovalNoticeSeen() {
+		HttpGraphQlTester asUser = asUser(saveUser());
+		String organizationId = createOrganization(asUser);
+		String mark = "mutation($id: ID!) { markApprovalNoticeSeen(organizationId: $id) { approvalNoticeSeenAt } }";
+		String query = "query($id: ID!) { organization(id: $id) { approvalNoticeSeenAt } }";
+
+		asUser.document(mark)
+			.variable("id", organizationId)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions())
+				.containsEntry("code", "ORG_409")
+				.containsEntry("reason", "NOT_APPROVED"));
+
+		approve(organizationId);
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.approvalNoticeSeenAt").valueIsNull();
+		String seenAt = asUser.document(mark)
+			.variable("id", organizationId)
+			.execute()
+			.errors().verify()
+			.path("markApprovalNoticeSeen.approvalNoticeSeenAt").entity(String.class).get();
+
+		assertThat(seenAt).isNotBlank();
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.approvalNoticeSeenAt").entity(String.class).isEqualTo(seenAt);
+		asUser(saveUser()).document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.approvalNoticeSeenAt").valueIsNull();
+		asUser(saveUser()).document(mark)
+			.variable("id", organizationId)
+			.execute()
+			.errors()
+			.satisfy(errors -> assertThat(errors.getFirst().getExtensions()).containsEntry("code", "COMMON_403"));
+	}
+
+	// 이름과 메일은 전체에서 겹치면 안 되고 커밋된 데이터가 남으므로 이름 뒤에 난수를 붙이고 인증을 마친 메일을 넣음
+	private Map<String, Object> registration(Object... keyValues) {
+		Map<String, Object> input = new LinkedHashMap<>();
+		for (int i = 0; i < keyValues.length; i += 2) {
+			input.put((String)keyValues[i], keyValues[i + 1]);
+		}
+		if (input.get("name") instanceof String name && !name.isBlank()) {
+			input.put("name", name + " " + OrganizationTestFixtures.randomName());
+		}
+		String email = OrganizationTestFixtures.randomEmail();
+		emailCodeRepository.markConfirmed(email);
+		input.put("email", email);
+		return input;
 	}
 
 	private User saveUser() {

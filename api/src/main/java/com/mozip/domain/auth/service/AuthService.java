@@ -9,6 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.mozip.domain.auth.dto.ChangePasswordInput;
 import com.mozip.domain.auth.dto.LoginRequest;
 import com.mozip.domain.auth.dto.LoginResponse;
 import com.mozip.domain.auth.dto.SignupRequest;
@@ -17,6 +18,7 @@ import com.mozip.domain.auth.exception.AuthErrorCode;
 import com.mozip.domain.auth.exception.RefreshTokenConsumedException;
 import com.mozip.domain.auth.exception.TokenErrorCode;
 import com.mozip.domain.auth.repository.RefreshTokenRepository;
+import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.school.entity.School;
 import com.mozip.domain.school.service.SchoolVerificationService;
 import com.mozip.domain.user.entity.User;
@@ -40,6 +42,7 @@ public class AuthService {
 	private final UserRepository userRepository;
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final SchoolVerificationService schoolVerificationService;
+	private final PhoneVerificationService phoneVerificationService;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtProvider jwtProvider;
 	private final JwtProperties jwtProperties;
@@ -50,11 +53,12 @@ public class AuthService {
 	private final String dummyPasswordHash;
 
 	public AuthService(UserRepository userRepository, RefreshTokenRepository refreshTokenRepository,
-		SchoolVerificationService schoolVerificationService, PasswordEncoder passwordEncoder, JwtProvider jwtProvider,
-		JwtProperties jwtProperties, Clock clock) {
+		SchoolVerificationService schoolVerificationService, PhoneVerificationService phoneVerificationService,
+		PasswordEncoder passwordEncoder, JwtProvider jwtProvider, JwtProperties jwtProperties, Clock clock) {
 		this.userRepository = userRepository;
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.schoolVerificationService = schoolVerificationService;
+		this.phoneVerificationService = phoneVerificationService;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtProvider = jwtProvider;
 		this.jwtProperties = jwtProperties;
@@ -62,16 +66,17 @@ public class AuthService {
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
 	}
 
-	// verifySchoolEmail로 미리 코드 확인을 끝낸 메일이어야 가입할 수 있음(확인 후 10분 안).
+	// verifyPhone, verifySchoolEmail로 미리 코드 확인을 끝낸 번호/메일이어야 가입할 수 있음(확인 후 10분 안).
 	// 확인 여부는 중복 번호 체크 뒤에 봐서, 번호가 중복이면 confirmed 표시를 쓰지 않고 남겨 둠
 	@Transactional
 	public SignupResponse signup(SignupRequest request) {
 		if (userRepository.existsByPhone(request.phone())) {
 			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE);
 		}
+		phoneVerificationService.verifyForSignup(request.phone());
 		School school = schoolVerificationService.verifyForSignup(request.schoolEmail());
 		User user = User.create(request.phone(), passwordEncoder.encode(request.password()), request.name(),
-			request.marketingAgreed(), LocalDateTime.now(clock));
+			request.marketingAgreed(), LocalDateTime.now(clock), validateProfileImageUrl(request.profileImageUrl()));
 		try {
 			// 동시 가입으로 unique 제약 위반 시 DUPLICATE_PHONE 응답
 			userRepository.saveAndFlush(user);
@@ -79,6 +84,7 @@ public class AuthService {
 			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE);
 		}
 		schoolVerificationService.completeSignupVerification(user, school, request.schoolEmail());
+		phoneVerificationService.completeSignupVerification(request.phone());
 		return new SignupResponse(user.getId());
 	}
 
@@ -98,6 +104,21 @@ public class AuthService {
 	// access token 만료 시간, 쿠키 Max-Age와 같은 값
 	public long accessTokenExpiresIn() {
 		return jwtProperties.accessTokenExpiration().toSeconds();
+	}
+
+	// 현재 비밀번호가 다르면 로그인과 같은 코드(AUTH_001)로 응답. 성공하면 다른 기기 로그인을 모두 끊어 재로그인하게 함
+	@Transactional
+	public void changePassword(Long userId, ChangePasswordInput input) {
+		User user = userRepository.findById(userId)
+			.orElseThrow(() -> new BusinessException(UserErrorCode.NOT_FOUND).addContext("userId", userId));
+		if (!user.isActive()) {
+			throw new BusinessException(AuthErrorCode.INACTIVE_USER).addContext("userId", userId);
+		}
+		if (!passwordEncoder.matches(input.currentPassword(), user.getPassword())) {
+			throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS);
+		}
+		user.changePassword(passwordEncoder.encode(input.newPassword()));
+		refreshTokenRepository.deleteAllByUserId(userId);
 	}
 
 	// 사용한 리프레시 토큰은 폐기 후 새로 발급 (RTR)
@@ -165,6 +186,17 @@ public class AuthService {
 			}
 			// 만료, 위조 등은 쿠키 삭제만 진행
 		}
+	}
+
+	// null/빈 문자열이면 사진 없이 가입(null). 다른 purpose의 fileKey 재사용은 막음(UserService.resolveProfileImageUrl과 같은 방식)
+	private String validateProfileImageUrl(String profileImageUrl) {
+		if (profileImageUrl == null || profileImageUrl.isBlank()) {
+			return null;
+		}
+		if (!profileImageUrl.startsWith(FilePurpose.PROFILE_IMAGE.keyPrefix() + "/")) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("profileImageUrl", profileImageUrl);
+		}
+		return profileImageUrl;
 	}
 
 	private AuthTokens issueTokens(User user) {

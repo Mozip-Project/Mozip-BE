@@ -2,6 +2,10 @@ package com.mozip.domain.organization.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -9,9 +13,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.entity.Organization;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
@@ -36,6 +43,12 @@ class OrganizationReviewServiceTest {
 
 	@Autowired
 	private EntityManager entityManager;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@MockitoBean
+	private FileService fileService;
 
 	private Long organizationId;
 
@@ -112,6 +125,39 @@ class OrganizationReviewServiceTest {
 			.isInstanceOf(BusinessException.class)
 			.satisfies(e -> assertThat(((BusinessException)e).getErrorCode())
 				.isEqualTo(OrganizationErrorCode.ORGANIZATION_NOT_FOUND));
+	}
+
+	@Test
+	@DisplayName("증빙 파일 fileKey가 있으면 누를 때마다 새 presigned GET URL을 돌려준다")
+	void getProofFileUrlPresignsWhenKeyPresent() {
+		String fileKey = "org-proof/2026/02/a.pdf";
+		Long id = organizationRepository.save(Organization.create("증빙 파일 단체", OrganizationType.CLUB, null,
+			OrganizationScope.UNION, null, false, null, fileKey)).getId();
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/a.pdf");
+
+		assertThat(reviewService.getProofFileUrl(id)).isEqualTo("https://presigned.example/a.pdf");
+	}
+
+	@Test
+	@DisplayName("fileKey가 없고 예전 URL만 있으면 그 값을 그대로 돌려주고 새로 서명하지 않는다")
+	void getProofFileUrlFallsBackToLegacyUrl() {
+		Long id = organizationRepository.save(Organization.create("레거시 증빙 단체", OrganizationType.CLUB, null,
+			OrganizationScope.UNION, null, false, null, null)).getId();
+		jdbcTemplate.update("update organizations set proof_file_url = ? where id = ?",
+			"https://example.com/legacy.pdf", id);
+		entityManager.clear();
+
+		assertThat(reviewService.getProofFileUrl(id)).isEqualTo("https://example.com/legacy.pdf");
+		verify(fileService, never()).presignGet(any());
+	}
+
+	@Test
+	@DisplayName("증빙이 전혀 없으면 null을 돌려준다")
+	void getProofFileUrlReturnsNullWhenNoProof() {
+		Long id = organizationRepository.save(Organization.create("증빙 없는 단체", OrganizationType.CLUB, null,
+			OrganizationScope.UNION, null, false, null, null)).getId();
+
+		assertThat(reviewService.getProofFileUrl(id)).isNull();
 	}
 
 	// 영속성 컨텍스트를 비우고 DB에 저장된 값을 다시 읽음

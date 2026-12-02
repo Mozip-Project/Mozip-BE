@@ -24,10 +24,12 @@ public class DefaultPostingResultChecker implements PostingResultChecker {
 			.orElse(false);
 	}
 
-	// TODO(B 면접 평가): 최종 결과 확정을 구현하면 finalResultConfirmedAt으로 판단. 지금은 항상 true (결정 005)
+	// confirmFinalResult로 확정 시각이 채워졌는지 확인. 공고가 없으면 false
 	@Override
 	public boolean isFinalResultConfirmed(Long postingId) {
-		return true;
+		return postingRepository.findById(postingId)
+			.map(Posting::isFinalResultConfirmed)
+			.orElse(false);
 	}
 
 }

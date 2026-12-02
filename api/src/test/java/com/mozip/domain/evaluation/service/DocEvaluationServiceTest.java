@@ -9,9 +9,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -20,8 +26,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.application.dto.AnswerInput;
 import com.mozip.domain.application.dto.ApplicationInput;
+import com.mozip.domain.application.dto.AttachmentInput;
 import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.entity.AttachmentType;
 import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.evaluation.dto.ApplicationSort;
 import com.mozip.domain.evaluation.dto.DocEvaluationApplicationPage;
@@ -172,7 +181,7 @@ class DocEvaluationServiceTest {
 	@DisplayName("없는 공고의 목록은 POSTING_404, 없거나 제출 전인 지원서의 평가 조회와 저장은 EVALUATION_404다")
 	void notFound() {
 		Application draft = applicationService.saveDraft(saveApplicant("임시저장").getId(), posting.getId(),
-			new ApplicationInput(backend.getId(), List.of(), null));
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
 
 		assertBusinessError(() -> docEvaluationService.findApplications(operator.getId(), -1L, null, null, null,
 			null, null), PostingErrorCode.NOT_FOUND, null);
@@ -218,7 +227,7 @@ class DocEvaluationServiceTest {
 		Application drafted = submitApplication("나", backend);
 		Application saved = submitApplication("다", frontend);
 		applicationService.saveDraft(saveApplicant("임시저장").getId(), posting.getId(),
-			new ApplicationInput(backend.getId(), List.of(), null));
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
 		docEvaluationService.save(operator.getId(), input(drafted, Opinion.HOLD, null, "작성 중"), false);
 		docEvaluationService.save(operator.getId(), input(saved, Opinion.PASS, frontendScores(5, 5), null), true);
 		// 다른 운영진의 평가는 내 상태에 영향이 없음
@@ -432,7 +441,9 @@ class DocEvaluationServiceTest {
 	@Test
 	@DisplayName("저장 버튼인데 의견이 없으면 OPINION_REQUIRED, 점수를 안 매긴 문항이 있으면 SCORE_REQUIRED다")
 	void requiresOpinionAndScoresOnSubmit() {
-		Application application = submitApplication("김지원", backend);
+		Application application = submitApplication("김지원", posting, backend, List.of(
+			new AnswerInput(commonQuestion.getId(), "지원 동기", null),
+			new AnswerInput(backendQuestion.getId(), "백엔드 경험", null)));
 
 		assertBusinessError(() -> docEvaluationService.save(operator.getId(),
 			input(application, null, backendScores(3, 3), null), true),
@@ -444,6 +455,89 @@ class DocEvaluationServiceTest {
 			input(application, Opinion.PASS, null, null), true),
 			CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.SCORE_REQUIRED);
 		assertThat(docEvaluationRepository.findAll()).isEmpty();
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = {" \t "})
+	@DisplayName("선택 문항의 답변이 null이나 공백이면 답변한 문항에만 점수를 요구한다")
+	void doesNotRequireScoresForBlankAnswers(String content) {
+		Application application = submitApplication("김지원", posting, backend, List.of(
+			new AnswerInput(commonQuestion.getId(), "지원 동기", null),
+			new AnswerInput(backendQuestion.getId(), content, null)));
+
+		SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(), input(application, Opinion.PASS,
+			List.of(new DocScoreInput(commonQuestion.getId(), 4)), null), true);
+
+		assertThat(saved.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
+		assertThat(saved.evaluation().getScores()).containsExactly(new DocScore(commonQuestion.getId(), 4));
+	}
+
+	@Test
+	@DisplayName("답변을 보내지 않은 선택 문항에는 점수 없이 평가를 저장할 수 있다")
+	void doesNotRequireScoresForMissingAnswers() {
+		Application application = submitApplication("김지원", backend);
+
+		SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, null, null), true);
+
+		assertThat(saved.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
+		assertThat(saved.evaluation().getScores()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("필수 파일 문항에 첨부가 있어도 문항 점수 없이 평가를 저장할 수 있다")
+	void doesNotRequireScoresForFileAnswers() {
+		Question fileQuestion = questionRepository.save(Question.create(posting, null, QuestionType.FILE_LINK,
+			"포트폴리오", null, true, null, null, null, null, 1, null, true, null, 3));
+		Application application = submitApplication("김지원", posting, backend, List.of(
+			new AnswerInput(fileQuestion.getId(), "포트폴리오 설명",
+				List.of(new AttachmentInput(AttachmentType.LINK, "https://example.com/portfolio", null)))));
+
+		SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, null, null), true);
+
+		assertThat(saved.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
+		assertThat(saved.evaluation().getScores()).isEmpty();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = QuestionType.class, names = {"MULTI_CHOICE", "TABLE"})
+	@DisplayName("선택 문항의 복수 선택과 표 답변이 빈 배열이면 점수를 요구하지 않는다")
+	void doesNotRequireScoresForEmptyArrays(QuestionType type) {
+		Question question = questionRepository.save(Question.create(posting, null, type, "선택 문항", null,
+			false, null, List.of("선택지"), List.of("열"), 3, null, null, null, null, 3));
+		Application application = submitApplication("김지원", posting, backend,
+			List.of(new AnswerInput(question.getId(), "[ \n ]", null)));
+
+		SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, null, null), true);
+
+		assertThat(saved.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
+		assertThat(saved.evaluation().getScores()).isEmpty();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = QuestionType.class, names = {"SINGLE_CHOICE", "MULTI_CHOICE", "TABLE"})
+	@DisplayName("선택 문항도 실제 선택이나 표 답변이 있으면 점수가 있어야 평가를 저장할 수 있다")
+	void requiresScoresForAnsweredChoicesAndTables(QuestionType type) {
+		Question question = questionRepository.save(Question.create(posting, null, type, "선택 문항", null,
+			false, null, List.of("선택지"), List.of("열"), 3, null, null, null, null, 3));
+		String content = switch (type) {
+			case SINGLE_CHOICE -> "선택지";
+			case MULTI_CHOICE -> "[\"선택지\"]";
+			case TABLE -> "[[\"답변\"]]";
+			default -> throw new IllegalArgumentException("선택/표 문항만 검사합니다.");
+		};
+		Application application = submitApplication("김지원", posting, backend,
+			List.of(new AnswerInput(question.getId(), content, null)));
+
+		assertBusinessError(() -> docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, null, null), true),
+			CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.SCORE_REQUIRED);
+		SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, List.of(new DocScoreInput(question.getId(), 4)), null), true);
+		assertThat(saved.evaluation().getScores()).containsExactly(new DocScore(question.getId(), 4));
 	}
 
 	@Test
@@ -509,6 +603,24 @@ class DocEvaluationServiceTest {
 		assertThat(withoutScores.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
 		assertThat(withScores.evaluation().getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
 		assertThat(withScores.evaluation().getScores()).isEmpty();
+
+		List<List<DocScoreInput>> ignoredScores = List.of(
+			List.of(new DocScoreInput(questionId, 0)),
+			List.of(new DocScoreInput(frontendQuestion.getId(), 3)),
+			List.of(new DocScoreInput(questionId, 3), new DocScoreInput(questionId, 4)));
+		for (List<DocScoreInput> scores : ignoredScores) {
+			for (boolean submit : List.of(false, true)) {
+				SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+					input(second, Opinion.PASS, scores, "점수 무시"), submit);
+				assertThat(saved.evaluation().getScores()).isEmpty();
+				assertThat(saved.evaluation().getMemo()).isEqualTo("점수 무시");
+			}
+		}
+		assertBusinessError(() -> docEvaluationService.save(operator.getId(), input(first, null, null, null), true),
+			CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.OPINION_REQUIRED);
+		assertBusinessError(() -> docEvaluationService.save(operator.getId(),
+			input(first, Opinion.PASS, null, "가".repeat(301)), false),
+			CommonErrorCode.INVALID_INPUT, DocEvaluationInputReason.MEMO_TOO_LONG);
 	}
 
 	@Test
@@ -517,6 +629,9 @@ class DocEvaluationServiceTest {
 		Application oldest = submitApplication("가", backend);
 		Application middle = submitApplication("나", frontend);
 		Application newest = submitApplication("다", backend);
+		applicationService.saveDraft(saveApplicant("제출 전").getId(), posting.getId(),
+			new ApplicationInput(backend.getId(), List.of(), null, null, null, null));
+		docEvaluationService.save(otherOperator.getId(), input(newest, Opinion.PASS, backendScores(3, 3), null), true);
 
 		SaveDocEvaluationPayload autoSaved = docEvaluationService.save(operator.getId(),
 			input(newest, null, null, "작성 중"), false);
@@ -538,6 +653,59 @@ class DocEvaluationServiceTest {
 			input(oldest, Opinion.FAIL, backendScores(1, 1), null), true);
 		assertThat(savedOldest.remainingCount()).isZero();
 		assertThat(savedOldest.nextUnevaluatedApplicationId()).isNull();
+	}
+
+	@Test
+	@DisplayName("다음 미평가 지원서는 제출 시각이 같으면 id가 큰 순서이고 현재 지원서만 남으면 null이다")
+	void nextApplicationBreaksTiesAndExcludesCurrent() {
+		Application oldest = submitApplication("가", backend);
+		Application middle = submitApplication("나", backend);
+		Application newest = submitApplication("다", backend);
+		entityManager.flush();
+		jdbcTemplate.update("update applications set submitted_at = ? where posting_id = ?",
+			LocalDateTime.of(2026, 11, 1, 0, 0), posting.getId());
+		entityManager.clear();
+
+		SaveDocEvaluationPayload savedOldest = docEvaluationService.save(operator.getId(),
+			input(oldest, Opinion.PASS, backendScores(3, 3), null), true);
+		assertThat(savedOldest.remainingCount()).isEqualTo(2);
+		assertThat(savedOldest.nextUnevaluatedApplicationId()).isEqualTo(newest.getId());
+		docEvaluationService.save(operator.getId(), input(newest, Opinion.PASS, backendScores(3, 3), null), true);
+
+		SaveDocEvaluationPayload onlyCurrent = docEvaluationService.save(operator.getId(),
+			input(middle, null, null, "작성 중"), false);
+		assertThat(onlyCurrent.remainingCount()).isEqualTo(1);
+		assertThat(onlyCurrent.nextUnevaluatedApplicationId()).isNull();
+	}
+
+	@Test
+	@DisplayName("자동 저장은 다른 지원서와 지원자, 평가 엔티티를 전부 읽지 않는다")
+	void autoSaveDoesNotLoadOtherCandidates() {
+		Application current = submitApplication("현재 지원자", backend);
+		Member member = memberRepository.findForUpdateByOrganizationIdAndUserId(organization.getId(), operator.getId())
+			.orElseThrow();
+		docEvaluationRepository.save(DocEvaluation.create(current, member));
+		for (int i = 0; i < 30; i++) {
+			Application application = submitApplication("다른 지원자" + i, backend);
+			docEvaluationRepository.save(DocEvaluation.create(application, member));
+		}
+		entityManager.flush();
+		entityManager.clear();
+		Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+		boolean wasEnabled = statistics.isStatisticsEnabled();
+		statistics.setStatisticsEnabled(true);
+		statistics.clear();
+		try {
+			SaveDocEvaluationPayload saved = docEvaluationService.save(operator.getId(),
+				input(current, null, null, "작성 중"), false);
+
+			assertThat(saved.remainingCount()).isEqualTo(31);
+			assertThat(statistics.getEntityStatistics(Application.class.getName()).getLoadCount()).isEqualTo(1);
+			assertThat(statistics.getEntityStatistics(User.class.getName()).getLoadCount()).isLessThanOrEqualTo(1);
+			assertThat(statistics.getEntityStatistics(DocEvaluation.class.getName()).getLoadCount()).isEqualTo(1);
+		} finally {
+			statistics.setStatisticsEnabled(wasEnabled);
+		}
 	}
 
 	private DocEvaluationApplicationPage page(DocEvaluationTab tab, List<Long> positionIds, String keyword) {
@@ -570,9 +738,14 @@ class DocEvaluationServiceTest {
 	}
 
 	private Application submitApplication(String name, Posting targetPosting, Position position) {
+		return submitApplication(name, targetPosting, position, List.of());
+	}
+
+	private Application submitApplication(String name, Posting targetPosting, Position position,
+		List<AnswerInput> answers) {
 		User applicant = saveApplicant(name);
 		Application application = applicationService.saveDraft(applicant.getId(), targetPosting.getId(),
-			new ApplicationInput(position != null ? position.getId() : null, List.of(), null));
+			new ApplicationInput(position != null ? position.getId() : null, answers, null, null, null, null));
 		return applicationService.submit(applicant.getId(), application.getId());
 	}
 
@@ -603,7 +776,7 @@ class DocEvaluationServiceTest {
 			null, null, LocalDateTime.now(), LocalDateTime.now().plusDays(7), null,
 			null, null,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, LocalDateTime.now().plusDays(10), LocalDateTime.now().plusDays(14));
 	}
 
 	private PostingDraftInput withPositions(List<PositionInput> positions) {
@@ -611,7 +784,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			false, positions,
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withNoPosition() {
@@ -619,7 +792,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			true, List.of(),
 			null, null, null, null, null, null, null,
-			null, null);
+			null, null, null, null, null);
 	}
 
 	private PostingDraftInput withQuestions(boolean docScorePerQuestion, List<QuestionInput> questions) {
@@ -627,7 +800,7 @@ class DocEvaluationServiceTest {
 			null, null, null, null, null,
 			null, null,
 			null, null, null, null, null, null, null,
-			docScorePerQuestion, questions);
+			docScorePerQuestion, questions, null, null, null);
 	}
 
 }
