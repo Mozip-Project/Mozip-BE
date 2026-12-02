@@ -42,6 +42,8 @@
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
+| `InterviewApplicantRepository.findAllWithInterviewByApplicationIn(applications)` | B | A (`Application.interview` 배치 조회, #184) | 구현됨 (#184) |
+| `MessageRepository.findAllById(messageIds)` | B | A (`Notification.message` 배치 조회, #184) | 구현됨 (#184). `Message.deliveries`는 받는 사람 이메일이 담겨 있어 그 공고 단체 운영진이 아니면 빈 배열(`MessageGraphqlController`에서 `OrganizationAccessChecker.operatorOrganizationIds`로 확인) |
 | `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#109). `postings.final_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
