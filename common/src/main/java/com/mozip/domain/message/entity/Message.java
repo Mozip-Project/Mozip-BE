@@ -105,6 +105,15 @@ public class Message extends BaseEntity {
 		this.body = body;
 	}
 
+	// 전달할 메일이 없는 공지처럼 처리할 전달이 남지 않았을 때 발송을 끝냄. SENDING일 때만 가능
+	public void markSent(LocalDateTime sentAt) {
+		if (status != MessageStatus.SENDING) {
+			throw new IllegalArgumentException("SENDING이 아닌 메시지는 발송 완료로 바꿀 수 없습니다.");
+		}
+		this.status = MessageStatus.SENT;
+		this.sentAt = sentAt;
+	}
+
 	public boolean isDraft() {
 		return status == MessageStatus.DRAFT;
 	}

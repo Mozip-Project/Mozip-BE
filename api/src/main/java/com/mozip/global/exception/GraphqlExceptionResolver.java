@@ -34,9 +34,9 @@ public class GraphqlExceptionResolver extends DataFetcherExceptionResolverAdapte
 			ErrorCode errorCode = e.getErrorCode();
 			// 4xx는 warn, 5xx는 장애 발생이므로 error
 			if (errorCode.getStatus().is5xxServerError()) {
-				log.error("Business exception: code={}, context={}", errorCode.getCode(), e.getContext(), e);
+				log.error("Business exception: code={}, reason={}, context={}", errorCode.getCode(), e.getReason(), e.getContext(), e);
 			} else {
-				log.warn("Business exception: code={}, context={}", errorCode.getCode(), e.getContext());
+				log.warn("Business exception: code={}, reason={}, context={}", errorCode.getCode(), e.getReason(), e.getContext());
 			}
 			return toGraphqlError(errorCode, e.getReason(), e.getMessage(), env,
 				e.getFieldErrors().isEmpty() ? null : e.getFieldErrors());
