@@ -213,7 +213,9 @@ public class PostingService {
 		if (filter != null) {
 			spec = addIfPresent(spec, PostingSpecifications.keyword(filter.keyword()));
 			spec = addIfPresent(spec, PostingSpecifications.schoolId(filter.schoolId()));
+			spec = addIfPresent(spec, PostingSpecifications.scopes(filter.scopes()));
 			spec = addIfPresent(spec, PostingSpecifications.organizationTypes(filter.organizationTypes()));
+			spec = addIfPresent(spec, PostingSpecifications.fields(filter.fields()));
 			spec = addIfPresent(spec, PostingSpecifications.hasInterview(filter.hasInterview()));
 			spec = addIfPresent(spec,
 				PostingSpecifications.closingSoon(filter.closingSoon(), LocalDateTime.now(clock)));
