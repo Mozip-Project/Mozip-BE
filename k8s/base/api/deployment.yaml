@@ -29,6 +29,12 @@ spec:
           env:
             - name: TZ
               value: Asia/Seoul
+            # Secret에 같은 키가 남아 있어도 저장소의 공급자 설정을 우선한다
+            - name: MAIL_PROVIDER
+              valueFrom:
+                configMapKeyRef:
+                  name: mozip-config
+                  key: MAIL_PROVIDER
 
           envFrom:
             - configMapRef:
