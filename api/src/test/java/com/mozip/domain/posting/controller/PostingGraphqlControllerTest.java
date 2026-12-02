@@ -22,8 +22,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.graphql.data.ArgumentValue;
 import org.springframework.graphql.test.tester.HttpGraphQlTester;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.application.dto.AnswerInput;
+import com.mozip.domain.application.dto.ApplicationInput;
+import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -43,10 +48,14 @@ import com.mozip.domain.posting.dto.QuestionInput;
 import com.mozip.domain.posting.dto.QuestionOptionsInput;
 import com.mozip.domain.posting.entity.AssignRule;
 import com.mozip.domain.posting.entity.FileType;
+import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.repository.PositionRepository;
+import com.mozip.domain.posting.repository.QuestionRepository;
 import com.mozip.domain.posting.service.PostingService;
+import com.mozip.domain.school.entity.School;
+import com.mozip.domain.school.repository.SchoolRepository;
 import com.mozip.domain.user.entity.Authority;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
@@ -84,10 +93,22 @@ class PostingGraphqlControllerTest {
 	private PositionRepository positionRepository;
 
 	@Autowired
+	private QuestionRepository questionRepository;
+
+	@Autowired
+	private ApplicationService applicationService;
+
+	@Autowired
+	private SchoolRepository schoolRepository;
+
+	@Autowired
 	private OrganizationFieldTagRepository organizationFieldTagRepository;
 
 	@Autowired
 	private JwtProvider jwtProvider;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	private static final String SAVE_DRAFT = """
 		mutation($organizationId: ID!, $id: ID, $input: PostingDraftInput!) {
@@ -477,6 +498,108 @@ class PostingGraphqlControllerTest {
 					.extracting("message")
 					.contains("최종 결과 발표 예정일을 입력해주세요.");
 			});
+	}
+
+	@Test
+	@DisplayName("applicationCount은 제출된 지원서의 지원자 수만 세고, 같은 지원자의 여러 포지션 지원과 작성 중, 철회된 지원서는 뺀다")
+	void applicationCountCountsDistinctSubmittedApplicantsOnly() {
+		User operator = saveOperator();
+		Organization organization = saveOrganization(operator);
+		Long schoolId = saveSchool().getId();
+
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("지원자 수 테스트 공고"));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0), new PositionInput(null, "프론트", 1, 1))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		List<Long> positionIds = positionRepository.findAllByPostingOrderBySortOrder(posting).stream()
+			.map(Position::getId).toList();
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		// 지원자가 없으면 null이 아니라 0
+		asUser(operator).document("query($id: ID!) { posting(id: $id) { applicationCount } }")
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").entity(Integer.class).isEqualTo(0);
+
+		// 두 포지션에 모두 지원한 지원자는 1명으로 셈
+		User multiPositionApplicant = saveOperator();
+		submitApplication(posting, positionIds.get(0), questionId, schoolId, multiPositionApplicant);
+		submitApplication(posting, positionIds.get(1), questionId, schoolId, multiPositionApplicant);
+		// 다른 지원자 1명 추가
+		submitApplication(posting, positionIds.get(0), questionId, schoolId, saveOperator());
+		// 작성 중(DRAFT)인 지원서는 제외
+		User draftApplicant = saveOperator();
+		applicationService.saveDraft(draftApplicant.getId(), posting.getId(),
+			new ApplicationInput(positionIds.get(0), List.of(new AnswerInput(questionId, "답변", null)), null, null,
+				null, null));
+		// 탈퇴로 철회된 지원서는 제외
+		Application withdrawn = submitApplication(posting, positionIds.get(0), questionId, schoolId, saveOperator());
+		jdbcTemplate.update("update applications set withdrawn_at = now() where id = ?", withdrawn.getId());
+
+		asUser(operator).document("query($id: ID!) { posting(id: $id) { applicationCount } }")
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").entity(Integer.class).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("applicationCount은 그 공고 단체 운영진에게만 보이고, 그 외(다른 단체 운영진/지원자/비로그인)에는 null이다")
+	void applicationCountVisibleToOperatorOnly() {
+		User operator = saveOperator();
+		Organization organization = saveOrganization(operator);
+		Long schoolId = saveSchool().getId();
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("권한 테스트 공고"));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		Long positionId = positionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+		Application applicant = submitApplication(posting, positionId, questionId, schoolId, saveOperator());
+
+		String query = "query($id: ID!) { posting(id: $id) { applicationCount } }";
+
+		asUser(operator).document(query)
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").entity(Integer.class).isEqualTo(1);
+
+		User otherOrganizationOperator = saveOperator();
+		saveOrganization(otherOrganizationOperator);
+		asUser(otherOrganizationOperator).document(query)
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").valueIsNull();
+
+		asUser(userRepository.findById(applicant.getUser().getId()).orElseThrow()).document(query)
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").valueIsNull();
+
+		graphQlTester.document(query)
+			.variable("id", posting.getId())
+			.execute()
+			.path("posting.applicationCount").valueIsNull();
+	}
+
+	// 학교 인증(school_id)을 마친 뒤 지원서를 작성해 바로 제출. 각 호출마다 새 회원을 지원자로 씀
+	private Application submitApplication(Posting posting, Long positionId, Long questionId, Long schoolId,
+		User applicant) {
+		jdbcTemplate.update("update users set school_id = ? where id = ?", schoolId, applicant.getId());
+		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positionId, List.of(new AnswerInput(questionId, "답변", null)), null, null, null,
+				null));
+		return applicationService.submit(applicant.getId(), application.getId());
+	}
+
+	private School saveSchool() {
+		return schoolRepository.save(
+			School.create("지원자 수 테스트대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), null));
 	}
 
 	private String formatDateTime(LocalDateTime value) {
