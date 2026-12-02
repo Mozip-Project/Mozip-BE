@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -86,13 +87,19 @@ public class ApplicationService {
 		requireRecruiting(posting);
 		User user = findUser(userId);
 
-		Application application = findOrCreateDraft(posting, user);
+		Position position = resolvePosition(posting, input.positionId());
+		if (!posting.isNoPosition() && position == null) {
+			throw new BusinessException(ApplicationErrorCode.INVALID_INPUT, ApplicationInputReason.POSITION_REQUIRED)
+				.addContext("postingId", posting.getId());
+		}
+
+		// 같은 공고의 다른 포지션에는 별도 지원서로 지원할 수 있어, 지원서는 (공고, 포지션, 회원)으로 찾음
+		Application application = findOrCreateDraft(posting, position, user);
 		if (!application.isDraft()) {
 			throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.ALREADY_SUBMITTED)
 				.addContext("applicationId", application.getId());
 		}
 
-		Position position = resolvePosition(posting, input.positionId());
 		// 면접 없는 공고는 availableTimes를 받아도 저장하지 않음
 		List<LocalDateTime> availableTimes = posting.isHasInterview() && input.availableTimes() != null
 			? input.availableTimes() : List.of();
@@ -107,19 +114,22 @@ public class ApplicationService {
 		return application;
 	}
 
-	// 동시에 같은 (posting, user)로 saveApplicationDraft가 들어오면 uk_applications_posting_id_user_id를 어겨
-	// DataIntegrityViolationException이 날 수 있음. 500 대신 재요청하면 되는 409로 바꿔서 던짐 (test.md)
-	private Application findOrCreateDraft(Posting posting, User user) {
-		return applicationRepository.findByPostingAndUser(posting, user)
-			.orElseGet(() -> {
-				try {
-					return applicationRepository.save(Application.create(posting, null, user));
-				} catch (DataIntegrityViolationException e) {
-					throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.CONCURRENT_SAVE)
-						.addContext("postingId", posting.getId())
-						.addContext("userId", user.getId());
-				}
-			});
+	// 동시에 같은 (posting, position, user)로 saveApplicationDraft가 들어오면 uk_applications_posting_position_user나
+	// uk_applications_posting_user_no_position을 어겨 DataIntegrityViolationException이 날 수 있음.
+	// 500 대신 재요청하면 되는 409로 바꿔서 던짐 (test.md)
+	private Application findOrCreateDraft(Posting posting, Position position, User user) {
+		Optional<Application> existing = position != null
+			? applicationRepository.findByPostingAndPositionAndUser(posting, position, user)
+			: applicationRepository.findByPostingAndPositionIsNullAndUser(posting, user);
+		return existing.orElseGet(() -> {
+			try {
+				return applicationRepository.save(Application.create(posting, position, user));
+			} catch (DataIntegrityViolationException e) {
+				throw new BusinessException(ApplicationErrorCode.CONFLICT, ApplicationConflictReason.CONCURRENT_SAVE)
+					.addContext("postingId", posting.getId())
+					.addContext("userId", user.getId());
+			}
+		});
 	}
 
 	@Transactional

@@ -311,9 +311,10 @@ class ApplicationServiceTest {
 			postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
 				withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
 			postingService.publish(operator.getId(), posting.getId());
+			Long positionId = onlyPosition(posting).getId();
 
 			Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-				new ApplicationInput(null, null, null, null, null, null));
+				new ApplicationInput(positionId, null, null, null, null, null));
 
 			assertThat(application.getStatus()).isEqualTo(ApplicationStatus.DRAFT);
 		} finally {
@@ -1073,20 +1074,81 @@ class ApplicationServiceTest {
 	}
 
 	@Test
-	@DisplayName("포지션 있는 공고에 positionId 없이 제출하면 APPLICATION_400(position)을 던진다")
-	void rejectsSubmitWithoutPositionWhenPostingHasPositions() {
+	@DisplayName("포지션 있는 공고에 positionId 없이 임시 저장하면 APPLICATION_400(POSITION_REQUIRED)를 던진다")
+	void rejectsSavingWithoutPositionWhenPostingHasPositions() {
 		Posting posting = recruitingPostingWithPosition();
+		Long questionId = onlyQuestionId(posting);
+
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null)))
+			.isInstanceOfSatisfying(BusinessException.class, e -> {
+				assertThat(e.getErrorCode()).isEqualTo(ApplicationErrorCode.INVALID_INPUT);
+				assertThat(e.getReason()).isEqualTo(ApplicationInputReason.POSITION_REQUIRED.name());
+			});
+	}
+
+	@Test
+	@DisplayName("같은 공고의 다른 포지션에는 별도 지원서로 각각 임시 저장, 제출할 수 있다")
+	void savesAndSubmitsSeparateApplicationsForDifferentPositionsInSamePosting() {
+		Posting posting = recruitingPostingWithTwoPositions();
+		List<Position> positions = positionRepository.findAllByPostingOrderBySortOrder(posting);
+		Position positionA = positions.get(0);
+		Position positionB = positions.get(1);
+		Long questionId = onlyQuestionId(posting);
+		applicant.verifySchool(school);
+		userRepository.save(applicant);
+
+		Application applicationA = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positionA.getId(), List.of(new AnswerInput(questionId, "A 지원", null)), null, null, null, null));
+		Application applicationB = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positionB.getId(), List.of(new AnswerInput(questionId, "B 지원", null)), null, null, null, null));
+
+		assertThat(applicationA.getId()).isNotEqualTo(applicationB.getId());
+		assertThat(applicationRepository.findAllByUserOrderByCreatedAtDesc(applicant))
+			.extracting(Application::getId)
+			.containsExactlyInAnyOrder(applicationA.getId(), applicationB.getId());
+
+		Application submittedA = applicationService.submit(applicant.getId(), applicationA.getId());
+		Application submittedB = applicationService.submit(applicant.getId(), applicationB.getId());
+
+		assertThat(submittedA.getStatus()).isEqualTo(ApplicationStatus.SUBMITTED);
+		assertThat(submittedB.getStatus()).isEqualTo(ApplicationStatus.SUBMITTED);
+	}
+
+	@Test
+	@DisplayName("같은 포지션에 이미 제출한 뒤 같은 포지션으로 다시 저장하면 새 지원서를 만들지 않고 APPLICATION_409(ALREADY_SUBMITTED)를 던진다")
+	void rejectsDuplicateApplicationForSamePositionAfterSubmit() {
+		Posting posting = recruitingPostingWithTwoPositions();
+		Position positionA = positionRepository.findAllByPostingOrderBySortOrder(posting).get(0);
 		Long questionId = onlyQuestionId(posting);
 		applicant.verifySchool(school);
 		userRepository.save(applicant);
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
-			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+			new ApplicationInput(positionA.getId(), List.of(new AnswerInput(questionId, "답변", null)), null, null, null, null));
+		applicationService.submit(applicant.getId(), application.getId());
 
-		assertThatThrownBy(() -> applicationService.submit(applicant.getId(), application.getId()))
+		assertThatThrownBy(() -> applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positionA.getId(), List.of(new AnswerInput(questionId, "재시도", null)), null, null, null, null)))
 			.isInstanceOfSatisfying(BusinessException.class, e -> {
-				assertThat(e.getErrorCode()).isEqualTo(ApplicationErrorCode.INVALID_INPUT);
-				assertThat(e.getFieldErrors()).extracting(FieldErrorResponse::field).contains("position");
+				assertThat(e.getErrorCode()).isEqualTo(ApplicationErrorCode.CONFLICT);
+				assertThat(e.getReason()).isEqualTo(ApplicationConflictReason.ALREADY_SUBMITTED.name());
 			});
+		assertThat(applicationRepository.findAllByUserOrderByCreatedAtDesc(applicant)).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("통합 모집(포지션 없음)은 여러 번 저장해도 지원서가 한 장만 남는다")
+	void keepsSingleApplicationForNoPositionPostingAcrossSaves() {
+		Posting posting = recruitingPostingWithoutPosition();
+		Long questionId = onlyQuestionId(posting);
+
+		Application created = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "첫 답변", null)), null, null, null, null));
+		Application resaved = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(null, List.of(new AnswerInput(questionId, "수정한 답변", null)), null, null, null, null));
+
+		assertThat(resaved.getId()).isEqualTo(created.getId());
+		assertThat(applicationRepository.findAllByUserOrderByCreatedAtDesc(applicant)).hasSize(1);
 	}
 
 	@Test
@@ -1169,6 +1231,35 @@ class ApplicationServiceTest {
 			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
 		postingService.publish(operator.getId(), posting.getId());
 		return posting;
+	}
+
+	private Posting recruitingPostingWithTwoPositions() {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("복수 포지션 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0), new PositionInput(null, "프론트", 1, 1))));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		return posting;
+	}
+
+	private Posting recruitingPostingWithoutPosition() {
+		Posting posting = postingService.saveDraft(operator.getId(), organization.getId(), null,
+			basicInput("통합 모집 공고 " + System.nanoTime()));
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(), withNoPosition());
+		postingService.saveDraft(operator.getId(), organization.getId(), posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operator.getId(), posting.getId());
+		return posting;
+	}
+
+	private PostingDraftInput withNoPosition() {
+		return new PostingDraftInput(null, null, null, null, null, null, null, null,
+			null, null, null, null, null,
+			true, List.of(),
+			null, null, null, null, null, null, null,
+			null, null, null, null, null);
 	}
 
 	// FILE_LINK 문항의 acceptFile/acceptLink/fileTypes 검증 자체가 아닌 다른 걸 테스트할 때 쓰는 기본값(둘 다 받고 PDF 허용)
