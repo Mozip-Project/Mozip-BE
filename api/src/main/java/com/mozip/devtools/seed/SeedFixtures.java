@@ -1,6 +1,8 @@
 package com.mozip.devtools.seed;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 import org.springframework.graphql.data.ArgumentValue;
@@ -8,9 +10,11 @@ import org.springframework.graphql.data.ArgumentValue;
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
 import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
+import com.mozip.domain.posting.dto.InterviewTimeRangeInput;
 import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
+import com.mozip.domain.posting.entity.AssignRule;
 import com.mozip.domain.posting.entity.QuestionType;
 
 public final class SeedFixtures {
@@ -22,6 +26,7 @@ public final class SeedFixtures {
 	// 프론트가 개발 서버에서 이 도메인의 메일로 학교 인증을 테스트함 (devtools.test-verification.email-domain과 맞춤)
 	public static final String SCHOOL_EMAIL_DOMAIN = "test.mozip.dev";
 	public static final String POSTING_TITLE = "개발용 모집 공고";
+	public static final String INTERVIEW_POSTING_TITLE = "개발용 면접 공고";
 
 	public static final String DEVELOPER_POSITION_NAME = "개발";
 	public static final String DESIGNER_POSITION_NAME = "디자인";
@@ -54,6 +59,34 @@ public final class SeedFixtures {
 				new PositionInput(null, DESIGNER_POSITION_NAME, 2, 1)),
 			null, null, null, null, null, null, null,
 			null, null, false, null, now.plusDays(37));
+	}
+
+	// 면접 있는 공고. 시드가 지원서를 바로 제출하므로 모집 종료는 1시간 뒤로 두고, 면접 가능 시간대는 다음 주 이틀로 둠
+	// 발표 예정일은 서류 결과를 면접 전, 최종 결과를 면접 뒤로 둠
+	public static PostingDraftInput interviewPostingBasicInput(LocalDateTime now) {
+		LocalDate interviewDate = interviewDate(now);
+		return new PostingDraftInput(INTERVIEW_POSTING_TITLE, "모집 마감 뒤 흐름을 확인하려고 넣어 둔 면접 공고입니다.",
+			ArgumentValue.ofNullable("2026-2"), ArgumentValue.ofNullable("서울"), ArgumentValue.ofNullable("무료"),
+			true, true, null,
+			null, null, now.minusDays(7), now.plusHours(1), null,
+			false, List.of(new PositionInput(null, DEVELOPER_POSITION_NAME, 3, 0),
+				new PositionInput(null, DESIGNER_POSITION_NAME, 2, 1)),
+			true, 20, 10, AssignRule.ALL_MEMBERS, 1, 2, List.of(
+				new InterviewTimeRangeInput(null, interviewDate, LocalTime.of(10, 0), LocalTime.of(18, 0), null),
+				new InterviewTimeRangeInput(null, interviewDate.plusDays(1), LocalTime.of(13, 0), LocalTime.of(18, 0),
+					null)),
+			null, null, false, now.plusDays(3), now.plusDays(14));
+	}
+
+	// 면접 공고 지원자별 면접 가능 시간. 면접 20분과 휴식 10분이라 30분 단위 블록 시작 시각으로 고르고 지원자마다 엇갈리게 둠
+	public static List<LocalDateTime> availableTimes(LocalDateTime now, int index) {
+		LocalDateTime firstDay = interviewDate(now).atTime(10, 0).plusMinutes(30L * index);
+		LocalDateTime secondDay = interviewDate(now).plusDays(1).atTime(13, 0).plusMinutes(30L * index);
+		return List.of(firstDay, firstDay.plusMinutes(30), secondDay);
+	}
+
+	private static LocalDate interviewDate(LocalDateTime now) {
+		return now.toLocalDate().plusDays(7);
 	}
 
 	// 공통 문항 2개와 개발 포지션 문항 1개. 문항별 점수를 쓰는 공고로 둠

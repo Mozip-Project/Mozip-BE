@@ -36,6 +36,7 @@ import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
+import com.mozip.domain.posting.repository.InterviewTimeRangeRepository;
 import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
 import com.mozip.domain.user.entity.User;
@@ -68,6 +69,9 @@ class AuthBypassIntegrationTest {
 
 	@Autowired
 	private QuestionRepository questionRepository;
+
+	@Autowired
+	private InterviewTimeRangeRepository interviewTimeRangeRepository;
 
 	@Autowired
 	private ApplicationService applicationService;
@@ -130,6 +134,20 @@ class AuthBypassIntegrationTest {
 
 	@Test
 	@Transactional
+	@DisplayName("앱 시작 시 개발용 단체에 서류 평가 단계의 면접 공고 1개와 제출된 지원서 10개가 만들어진다")
+	void seedInterviewPostingInDocReview() {
+		List<Posting> postings = seedPostings(SeedFixtures.INTERVIEW_POSTING_TITLE);
+
+		assertThat(postings).hasSize(1);
+		Posting posting = postings.getFirst();
+		assertThat(posting.getStatus()).isEqualTo(PostingStatus.DOC_REVIEW);
+		assertThat(posting.isHasInterview()).isTrue();
+		assertThat(interviewTimeRangeRepository.findAllByPostingOrderByDateAscStartTimeAsc(posting)).hasSize(2);
+		assertThat(applicationService.getSubmittedApplications(posting.getId())).hasSize(10);
+	}
+
+	@Test
+	@Transactional
 	@DisplayName("시드를 다시 실행해도 공고와 지원서가 더 쌓이지 않는다")
 	void seedIsIdempotent() {
 		seedRunner.run(new DefaultApplicationArguments());
@@ -137,6 +155,7 @@ class AuthBypassIntegrationTest {
 		List<Posting> postings = seedPostings();
 		assertThat(postings).hasSize(1);
 		assertThat(applicationService.getSubmittedApplications(postings.getFirst().getId())).hasSize(10);
+		assertThat(seedPostings(SeedFixtures.INTERVIEW_POSTING_TITLE)).hasSize(1);
 		assertThat(memberRepository.findAllByUserIdAndLeftAtIsNull(userId(MockRole.OPERATOR))).hasSize(1);
 	}
 
@@ -209,12 +228,16 @@ class AuthBypassIntegrationTest {
 	}
 
 	private List<Posting> seedPostings() {
+		return seedPostings(SeedFixtures.POSTING_TITLE);
+	}
+
+	private List<Posting> seedPostings(String title) {
 		Member membership = memberRepository.findAllByUserIdAndLeftAtIsNull(userId(MockRole.OPERATOR)).getFirst();
 		return postingRepository
 			.findAllByOrganizationAndStatusInOrderByCreatedAtDesc(membership.getOrganization(),
 				List.of(PostingStatus.values()))
 			.stream()
-			.filter(posting -> SeedFixtures.POSTING_TITLE.equals(posting.getTitle()))
+			.filter(posting -> title.equals(posting.getTitle()))
 			.toList();
 	}
 
