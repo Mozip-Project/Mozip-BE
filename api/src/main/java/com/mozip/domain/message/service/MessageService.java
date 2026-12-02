@@ -139,7 +139,9 @@ public class MessageService {
 			List<MessageDelivery> deliveries = messageDeliveryRepository.saveAll(sendable.stream()
 				.map(candidate -> MessageDelivery.create(message, candidate.application(), candidate.email()))
 				.toList());
-			messageNotifier.notifyResult(message, sendable.stream().map(Candidate::application).toList());
+			// MOZIP 알림은 메일과 달리 이메일 경고가 있어도 받을 수 있어 전원(sendNotice와 같은 기준, #192/#201)
+			messageNotifier.notifyResult(message,
+				candidates.get(target).stream().map(Candidate::application).toList());
 			messageMailQueue.enqueue(message, deliveries);
 		}
 		return buildResultMessages(posting, type, candidates);
