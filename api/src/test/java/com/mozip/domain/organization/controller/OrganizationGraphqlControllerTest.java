@@ -676,6 +676,88 @@ class OrganizationGraphqlControllerTest {
 	}
 
 	@Test
+	@DisplayName("증빙 파일 키는 소속 운영진에게만 보이고, 예전 URL만 있는 데이터는 null이다")
+	void proofFileKeyVisibleToOperatorOnly() {
+		String fileKey = "org-proof/2026/02/visible.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+
+		String organizationId = asUser.document(CREATE)
+			.variable("input", registration("name", "증빙 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.id").entity(String.class).get();
+		approve(organizationId);
+
+		String query = "query($id: ID!) { organization(id: $id) { proofFileKey } }";
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").entity(String.class).isEqualTo(fileKey);
+
+		graphQlTester.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+
+		asUser(saveUser()).document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+
+		jdbcTemplate.update(
+			"update organizations set proof_file_url = 'https://legacy.example/proof.pdf', proof_file_key = null where id = ?",
+			Long.valueOf(organizationId));
+		asUser.document(query)
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").valueIsNull();
+	}
+
+	@Test
+	@DisplayName("재등록 때 조회한 proofFileKey를 그대로 다시 보내면 증빙 파일이 유지된다")
+	void resubmitWithSameProofFileKeyKeepsFile() {
+		String fileKey = "org-proof/2026/02/resubmit.pdf";
+		when(fileService.headObjectSize(fileKey)).thenReturn(2048L);
+		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/resubmit.pdf");
+		User user = saveUser();
+		HttpGraphQlTester asUser = asUser(user);
+
+		String organizationId = asUser.document(CREATE)
+			.variable("input", registration("name", "재등록 단체", "type", "CLUB", "scope", "UNION",
+				"proofFileKey", fileKey))
+			.execute()
+			.path("createOrganization.id").entity(String.class).get();
+		Organization organization = organizationRepository.findById(Long.valueOf(organizationId)).orElseThrow();
+		organization.reject("증빙 자료가 확인되지 않습니다.");
+		organizationRepository.save(organization);
+
+		String fetchedFileKey = asUser.document("query($id: ID!) { organization(id: $id) { proofFileKey } }")
+			.variable("id", organizationId)
+			.execute()
+			.path("organization.proofFileKey").entity(String.class).get();
+		assertThat(fetchedFileKey).isEqualTo(fileKey);
+
+		String resubmit = """
+			mutation($id: ID!, $input: ResubmitOrganizationInput!) {
+				resubmitOrganization(id: $id, input: $input) { reviewStatus proofFileKey proofFileUrl }
+			}
+			""";
+		Map<String, Object> input = Map.of("name", organization.getName(), "type", "CLUB", "scope", "UNION",
+			"proofFileKey", fetchedFileKey, "email", organization.getEmail());
+
+		asUser.document(resubmit)
+			.variable("id", organizationId)
+			.variable("input", input)
+			.execute()
+			.errors().verify()
+			.path("resubmitOrganization.reviewStatus").entity(String.class).isEqualTo("PENDING")
+			.path("resubmitOrganization.proofFileKey").entity(String.class).isEqualTo(fileKey)
+			.path("resubmitOrganization.proofFileUrl").entity(String.class).isEqualTo("https://presigned.example/resubmit.pdf");
+	}
+
+	@Test
 	@DisplayName("다른 purpose로 발급받은 fileKey로 등록하면 COMMON_400이다")
 	void createOrganizationRejectsProofFileKeyWithWrongPrefix() {
 		asUser(saveUser()).document(CREATE)
