@@ -1,5 +1,7 @@
 package com.mozip.domain.file.service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
@@ -44,17 +46,31 @@ public class FileService {
 
 	// 서명은 자격 증명으로 로컬에서 계산하므로(HMAC) S3 호출이 없어, 목록 조회에서 여러 번 불러도 괜찮음
 	public String presignGet(String fileKey) {
-		GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+		return presignGet(fileKey, null);
+	}
+
+	// fileName을 주면 브라우저가 바로 열지 않고 그 이름으로 다운로드하게 함(지원서 첨부). 로고/공고 이미지/프로필 사진처럼
+	// 바로 보여주는 용도는 fileName 없이 불러 지금처럼 inline으로 둠
+	public String presignGet(String fileKey, String fileName) {
+		GetObjectRequest.Builder requestBuilder = GetObjectRequest.builder()
 			.bucket(s3Properties.bucket())
-			.key(fileKey)
-			.build();
+			.key(fileKey);
+		if (fileName != null) {
+			requestBuilder.responseContentDisposition(attachmentDisposition(fileName));
+		}
 
 		GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
 			.signatureDuration(s3Properties.presignedGetExpiration())
-			.getObjectRequest(getObjectRequest)
+			.getObjectRequest(requestBuilder.build())
 			.build();
 
 		return s3Presigner.presignGetObject(presignRequest).url().toString();
+	}
+
+	// 한글 등 비아스키 파일명은 RFC 5987(filename*)로 인코딩. URLEncoder는 공백을 +로 바꿔서 %20으로 다시 바꿔 줌
+	private static String attachmentDisposition(String fileName) {
+		String encoded = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+		return "attachment; filename*=UTF-8''" + encoded;
 	}
 
 	// 업로드가 실제로 끝났는지, 바이트 크기가 얼마인지는 클라이언트가 신고한 값을 믿지 않고 S3에 직접 물어봄.

@@ -20,6 +20,16 @@ enum FinalResult {
     FAIL
 }
 
+"내 지원 탭. DB에 저장하지 않고 지원서 상태와 공고 단계로 계산"
+enum MyApplicationTab {
+    "작성 중: status가 DRAFT"
+    WRITING
+    "진행 중: 제출했고(SUBMITTED) 공고가 ENDED 전. 서류/최종 불합격이어도 공고가 끝날 때까지 여기 (MVP 정책)"
+    IN_PROGRESS
+    "종료: 제출했고(SUBMITTED) 공고가 ENDED"
+    ENDED
+}
+
 enum AttachmentType {
     FILE
     LINK
@@ -45,10 +55,32 @@ type Application {
     availableTimes: [DateTime!]!
     docResult: DocResult!
     finalResult: FinalResult!
+    "배정된 면접. 지원자 본인에게는 공고가 DOC_RESULT_NOTICE 이후이고 서류 합격, 타임테이블 확정, 배정됐을 때만 값. 그 공고 단체 운영진에게는 배정돼 있으면 항상 값"
+    interview: ApplicantInterview
     submittedAt: DateTime
     answers: [Answer!]!
     createdAt: DateTime!
     updatedAt: DateTime!
+}
+
+"지원자용 면접 정보. 같은 면접의 다른 지원자와 면접관은 노출하지 않음"
+type ApplicantInterview {
+    startAt: DateTime!
+    endAt: DateTime!
+    location: String
+}
+
+"내 지원 목록과 탭별 개수"
+type MyApplications {
+    applications: [Application!]!
+    "tab 인자와 상관없이 세 탭 개수 모두"
+    tabCounts: MyApplicationTabCounts!
+}
+
+type MyApplicationTabCounts {
+    writing: Int!
+    inProgress: Int!
+    ended: Int!
 }
 
 "지원서 문항별 답변"
@@ -104,8 +136,8 @@ input ApplicationInput {
 extend type Query {
     "지원서 상세. 지원자 본인 또는 그 공고 단체 운영진(제출된 지원서만) 조회 가능. 없으면 APPLICATION_404"
     application(id: ID!): Application!
-    "내 작성 중·제출 지원서 목록"
-    myApplications(status: ApplicationStatus): [Application!]!
+    "내 지원 탭별 목록과 개수. tab 생략이면 전체 목록(개수는 항상 세 탭 모두)"
+    myApplications(tab: MyApplicationTab): MyApplications!
 }
 
 extend type Mutation {

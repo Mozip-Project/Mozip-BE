@@ -9,7 +9,8 @@ public enum FileType {
 	PDF,
 	IMAGE,
 	PPT,
-	MP4;
+	MP4,
+	ZIP;
 
 	private static final Map<String, FileType> BY_EXTENSION = Map.of(
 		".pdf", PDF,
@@ -19,7 +20,8 @@ public enum FileType {
 		".webp", IMAGE,
 		".ppt", PPT,
 		".pptx", PPT,
-		".mp4", MP4);
+		".mp4", MP4,
+		".zip", ZIP);
 
 	// fileKey 끝의 확장자(".pdf" 등)로 형식을 찾음. 모르는 확장자면 null (호출하는 쪽에서 검증 실패로 처리)
 	public static FileType fromExtension(String fileKey) {

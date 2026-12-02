@@ -26,7 +26,10 @@ public enum FilePurpose {
 		"application/vnd.ms-powerpoint", new FileFormat(".ppt", 20 * 1024 * 1024),
 		"application/vnd.openxmlformats-officedocument.presentationml.presentation",
 			new FileFormat(".pptx", 20 * 1024 * 1024),
-		"video/mp4", new FileFormat(".mp4", 20 * 1024 * 1024))),
+		"video/mp4", new FileFormat(".mp4", 20 * 1024 * 1024),
+		"application/zip", new FileFormat(".zip", 20 * 1024 * 1024),
+		// 브라우저마다 zip의 contentType을 이렇게 보내기도 함
+		"application/x-zip-compressed", new FileFormat(".zip", 20 * 1024 * 1024))),
 	PROFILE_IMAGE("profile-image", Map.of(
 		"image/png", new FileFormat(".png", 10 * 1024 * 1024),
 		"image/jpeg", new FileFormat(".jpg", 10 * 1024 * 1024),

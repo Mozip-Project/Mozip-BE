@@ -28,6 +28,11 @@ public interface InterviewApplicantRepository extends JpaRepository<InterviewApp
 	@Query("select ia from InterviewApplicant ia join fetch ia.interview i where i.posting = :posting order by ia.id")
 	List<InterviewApplicant> findAllWithInterviewByPosting(@Param("posting") Posting posting);
 
+	// Application.interview 배치 조회(A -> B, ab-boundary.md). 한 지원서는 한 칸에만 배정됨
+	@Query("select ia from InterviewApplicant ia join fetch ia.interview where ia.application in :applications")
+	List<InterviewApplicant> findAllWithInterviewByApplicationIn(
+		@Param("applications") Collection<Application> applications);
+
 	@Query("select ia.application.id from InterviewApplicant ia where ia.interview.posting = :posting")
 	List<Long> findApplicationIdsByPosting(@Param("posting") Posting posting);
 

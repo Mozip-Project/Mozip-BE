@@ -18,6 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.mozip.domain.application.dto.AnswerInput;
 import com.mozip.domain.application.dto.ApplicationInput;
 import com.mozip.domain.application.dto.AttachmentInput;
+import com.mozip.domain.application.dto.MyApplicationTab;
+import com.mozip.domain.application.dto.MyApplicationTabCounts;
+import com.mozip.domain.application.dto.MyApplications;
 import com.mozip.domain.application.entity.Answer;
 import com.mozip.domain.application.entity.Application;
 import com.mozip.domain.application.entity.ApplicationStatus;
@@ -183,11 +186,39 @@ public class ApplicationService {
 		return organizationAccessChecker.isOperatorOf(userId, posting.getOrganization().getId());
 	}
 
-	public List<Application> findMyApplications(Long userId, ApplicationStatus status) {
+	// 탈퇴로 철회된 지원서는 전부 빼고, 나머지를 작성 중/진행 중/종료 탭으로 나눠 목록과 탭별 개수를 돌려줌.
+	// tab을 생략하면 전체 목록, 보내면 그 탭만. 개수(tabCounts)는 tab과 상관없이 항상 세 탭 모두
+	public MyApplications findMyApplications(Long userId, MyApplicationTab tab) {
 		User user = findUser(userId);
-		return status == null
-			? applicationRepository.findAllByUserOrderByCreatedAtDesc(user)
-			: applicationRepository.findAllByUserAndStatusOrderByCreatedAtDesc(user, status);
+		List<Application> applications = applicationRepository.findAllByUserOrderByCreatedAtDesc(user).stream()
+			.filter(application -> application.getWithdrawnAt() == null)
+			.toList();
+		Map<Long, PostingStatus> statusByPostingId = postingRepository.findAllById(
+			applications.stream().map(application -> application.getPosting().getId()).distinct().toList())
+			.stream()
+			.collect(Collectors.toMap(Posting::getId, Posting::getStatus));
+		Map<Application, MyApplicationTab> tabByApplication = applications.stream()
+			.collect(Collectors.toMap(Function.identity(),
+				application -> classifyTab(application, statusByPostingId.get(application.getPosting().getId()))));
+
+		MyApplicationTabCounts tabCounts = new MyApplicationTabCounts(
+			countTab(tabByApplication, MyApplicationTab.WRITING), countTab(tabByApplication, MyApplicationTab.IN_PROGRESS),
+			countTab(tabByApplication, MyApplicationTab.ENDED));
+		List<Application> filtered = tab == null ? applications
+			: applications.stream().filter(application -> tabByApplication.get(application) == tab).toList();
+		return new MyApplications(filtered, tabCounts);
+	}
+
+	// DRAFT면 작성 중. 제출됐으면 공고가 ENDED인지로 진행 중/종료를 가름(서류·최종 불합격이어도 공고가 끝날 때까지 진행 중, MVP 정책)
+	private static MyApplicationTab classifyTab(Application application, PostingStatus postingStatus) {
+		if (application.isDraft()) {
+			return MyApplicationTab.WRITING;
+		}
+		return postingStatus == PostingStatus.ENDED ? MyApplicationTab.ENDED : MyApplicationTab.IN_PROGRESS;
+	}
+
+	private static int countTab(Map<Application, MyApplicationTab> tabByApplication, MyApplicationTab tab) {
+		return (int)tabByApplication.values().stream().filter(value -> value == tab).count();
 	}
 
 	// B의 서류 평가 대상 조회용 연결 함수 (A -> B, ab-boundary.md)
@@ -207,6 +238,12 @@ public class ApplicationService {
 		return postingStatus != null && postingStatus.isFinalResultVisible()
 			? application.getFinalResult()
 			: FinalResult.PENDING;
+	}
+
+	// 지원자 본인에게 면접 정보를 보여줄 조건. 발표 전, 서류 불합격, 타임테이블 확정 전이면 가림(배정 여부는 호출 쪽에서 따로 확인)
+	public boolean isInterviewVisibleToOwner(Application application, Posting posting) {
+		return posting.getStatus().isDocResultVisible() && application.getDocResult() == DocResult.PASS
+			&& posting.getTimetableConfirmedAt() != null;
 	}
 
 	private void replaceAnswers(Application application, Posting posting, Position position,

@@ -42,6 +42,8 @@
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
+| `InterviewApplicantRepository.findAllWithInterviewByApplicationIn(applications)` | B | A (`Application.interview` 배치 조회, #184) | 구현됨 (#184) |
+| `MessageRepository.findAllById(messageIds)` | B | A (`Notification.message` 배치 조회, #184) | 구현됨 (#184). `Message.deliveries`는 받는 사람 이메일이 담겨 있어 그 공고 단체 운영진이 아니면 빈 배열(`MessageGraphqlController`에서 `OrganizationAccessChecker.operatorOrganizationIds`로 확인) |
 | `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#109). `postings.final_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
@@ -66,6 +68,13 @@
 - `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
   (결정 009)으로 이어서 연결해야 함
+
+- #184(`Notification.message`)에서 발견, A·B 둘 다 확인 필요: `Notification.message`로 지원자 본인도 `Message`에 닿을 수 있게
+  되면서, `Message.sender: User!`도 같이 열림. `deliveries`는 운영진이 아니면 빈 배열로 막았지만(위 행), `sender`는 그대로라
+  지원자가 `message.sender.phone`/`contactEmail` 등으로 그 메시지를 보낸 운영진의 연락처를 볼 수 있음. `sender`가
+  `User!`(non-null)라 운영진이 아닐 때 null을 주면 GraphQL이 부모 `Message`째로 null 처리해 버려(subject/body도 같이
+  사라짐) 단순히 가릴 수 없음. 고치려면 `sender`를 nullable로 바꾸거나 이름만 주는 별도 타입을 만들어야 해서 스키마
+  변경이 필요함 — 이번 PR에는 넣지 않고 이슈로만 남김
 
 - #168(같은 공고의 여러 포지션 지원)에서 정한 것. B 확인 필요
   - `applications`의 `unique(posting_id, user_id)`를 없애고, 포지션별 모집은 `(posting_id, position_id, user_id)`,
