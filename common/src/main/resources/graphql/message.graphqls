@@ -171,6 +171,7 @@ extend type Mutation {
     같은 공고에 여러 번 보낼 수 있음(ALREADY_SENT 없음). recipientType은 ALL(제출된 지원서 전원),
     PASS/FAIL(공고가 FINAL_RESULT, ENDED면 최종 결과, 그 전이면 서류 결과 기준). 이메일 경고가 있는 지원자는
     메일에서만 빠지고 MOZIP 알림은 받는 사람 전원에게 보냄. {이름} {공고명} 변수는 발송 시 지원자별로 치환.
+    같은 지원자가 같은 공고의 다른 포지션에 지원서를 여러 장 냈어도 공지는 지원자당 한 통만 감
     공고 단체의 운영진이 아니면 COMMON_403, 공고가 없으면 POSTING_404.
     COMMON_400 reason: SUBJECT_REQUIRED, SUBJECT_TOO_LONG(제목 1~100자), BODY_REQUIRED, BODY_TOO_LONG(본문 1~1,000자).
     MESSAGE_409 reason: POSTING_NOT_PUBLISHED(게시 전(DRAFT) 공고).

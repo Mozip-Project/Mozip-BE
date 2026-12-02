@@ -66,6 +66,22 @@
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
   (결정 009)으로 이어서 연결해야 함
 
+- #168(같은 공고의 여러 포지션 지원)에서 정한 것. B 확인 필요
+  - `applications`의 `unique(posting_id, user_id)`를 없애고, 포지션별 모집은 `(posting_id, position_id, user_id)`,
+    통합 모집(position_id is null)은 `(posting_id, user_id)` 부분 unique index로 바꿈(`168_application_position_unique.sql`).
+    같은 공고의 다른 포지션에는 지원서를 따로 낼 수 있음. `saveApplicationDraft`는 (공고, 포지션, 회원)으로 지원서를 찾고,
+    포지션별 모집인데 positionId가 없으면 APPLICATION_400(reason: POSITION_REQUIRED)
+  - 학과·학년·프로필 사진은 지원서마다 독립. 같은 회원의 다른 포지션 지원서끼리 공유하지 않음
+  - 한 공고에 지원할 수 있는 포지션 수는 제한 없음
+  - 서류 평가, 면접 배정은 원래부터 지원서(application) 단위라 포지션별로 따로 처리됨(변경 없음)
+  - `MessageService.sendNotice`(B 소유, `message`)는 원래 제출된 지원서 단위로 순회해서, 한 회원이 같은 공고에
+    지원서를 2장 제출하면 공지 메일이 2통 나갈 수 있었음. `findNoticeCandidates`에서 같은 회원의 지원서를 지원서
+    id가 가장 작은 것 하나로 묶어 지원자당 한 통만 보내게 고침. `sendMessages`(결과 안내, `findCandidates`)는 그대로
+    지원서 단위임 — 포지션마다 서류/최종 결과가 다를 수 있어 의도적으로 안 합침
+  - 같은 지원자가 같은 공고의 두 포지션 면접에 같은 시각으로 배정되는 것을 막을지는 이번 PR에서 보류함.
+    `InterviewAvailabilityService`/타임테이블 배정(B 소유, `interview`)은 그대로 둠. 필요하면 별도 이슈로
+  - `myApplications`는 원래부터 리스트를 반환해서 스키마 변경 없이 공고당 여러 지원서를 돌려줄 수 있음
+
 - 위 표에서 "제안", "미정"인 항목은 A와 합의되면 "결정"으로 바꾸고 날짜를 적는다
 - 운영 DB `ddl-auto`를 `validate`로 바꿀지 (`db/README.md`)
 - 결정 006의 "Redis 리스너는 worker"는 비동기 작업 기준이고, 알림 SSE용 Redis 구독(`NotificationRedisListener`, #48)은

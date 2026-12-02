@@ -23,16 +23,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 // 지원서
+// unique 제약은 포지션별/통합 모집을 나눈 부분 unique index라 JPA로 표현 못 하고 DDL에만 있음 (168_application_position_unique.sql)
 @Getter
 @Entity
-@Table(name = "applications",
-	uniqueConstraints = @UniqueConstraint(columnNames = {"posting_id", "user_id"}))
+@Table(name = "applications")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Application extends BaseEntity {
 

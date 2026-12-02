@@ -53,11 +53,14 @@ import com.mozip.domain.organization.entity.OrganizationScope;
 import com.mozip.domain.organization.entity.OrganizationType;
 import com.mozip.domain.organization.repository.MemberRepository;
 import com.mozip.domain.organization.repository.OrganizationRepository;
+import com.mozip.domain.posting.dto.PositionInput;
 import com.mozip.domain.posting.dto.PostingDraftInput;
 import com.mozip.domain.posting.dto.QuestionInput;
+import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.QuestionType;
 import com.mozip.domain.posting.exception.PostingErrorCode;
+import com.mozip.domain.posting.repository.PositionRepository;
 import com.mozip.domain.posting.repository.QuestionRepository;
 import com.mozip.domain.posting.service.PostingService;
 import com.mozip.domain.school.entity.School;
@@ -96,6 +99,9 @@ class MessageServiceTest {
 
 	@Autowired
 	private QuestionRepository questionRepository;
+
+	@Autowired
+	private PositionRepository positionRepository;
 
 	@Autowired
 	private OrganizationRepository organizationRepository;
@@ -598,6 +604,40 @@ class MessageServiceTest {
 		assertThat(messageRepository.findAll()).isEmpty();
 	}
 
+	@Test
+	@DisplayName("같은 지원자가 같은 공고의 다른 포지션에 지원서를 2장 제출해도 공지는 지원자당 한 통만 보낸다")
+	void sendNoticeConsolidatesDuplicateApplicantAcrossPositions() {
+		Posting posting = postingService.saveDraft(operatorId, organizationId, null, basicInput("복수 포지션 공지 공고"));
+		postingService.saveDraft(operatorId, organizationId, posting.getId(),
+			withPositions(List.of(new PositionInput(null, "백엔드", 1, 0), new PositionInput(null, "프론트", 1, 1))));
+		postingService.saveDraft(operatorId, organizationId, posting.getId(),
+			withQuestions(List.of(new QuestionInput(null, QuestionType.TEXT, "자기소개", null, true, 500, null, 0))));
+		postingService.publish(operatorId, posting.getId());
+		List<Position> positions = positionRepository.findAllByPostingOrderBySortOrder(posting);
+		Long twoPositionQuestionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
+
+		User applicant = saveUser("중복지원자");
+		entityManager.flush();
+		jdbcTemplate.update("update users set school_id = ?, contact_email = ? where id = ?", schoolId,
+			"dup@gmail.com", applicant.getId());
+		entityManager.clear();
+
+		Application applicationA = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positions.get(0).getId(), List.of(new AnswerInput(twoPositionQuestionId, "답변A", null)),
+				null, null, null, null));
+		applicationService.submit(applicant.getId(), applicationA.getId());
+		Application applicationB = applicationService.saveDraft(applicant.getId(), posting.getId(),
+			new ApplicationInput(positions.get(1).getId(), List.of(new AnswerInput(twoPositionQuestionId, "답변B", null)),
+				null, null, null, null));
+		applicationService.submit(applicant.getId(), applicationB.getId());
+
+		Message message = messageService.sendNotice(operatorId, posting.getId(), MessageTarget.ALL, "제목", "본문");
+
+		List<MessageDelivery> deliveries = messageDeliveryRepository.findAllByMessageInOrderById(List.of(message));
+		assertThat(deliveries).hasSize(1);
+		assertThat(deliveries.get(0).getApplication().getId()).isIn(applicationA.getId(), applicationB.getId());
+	}
+
 	private void setPostingStatus(String status) {
 		entityManager.flush();
 		jdbcTemplate.update("update postings set status = ? where id = ?", status, postingId);
@@ -686,6 +726,14 @@ class MessageServiceTest {
 		return new PostingDraftInput(null, null, null, null, null, null, null, null,
 			null, null, null, null, null,
 			true, List.of(),
+			null, null, null, null, null, null, null,
+			null, null, null, null, null);
+	}
+
+	private PostingDraftInput withPositions(List<PositionInput> positions) {
+		return new PostingDraftInput(null, null, null, null, null, null, null, null,
+			null, null, null, null, null,
+			false, positions,
 			null, null, null, null, null, null, null,
 			null, null, null, null, null);
 	}
