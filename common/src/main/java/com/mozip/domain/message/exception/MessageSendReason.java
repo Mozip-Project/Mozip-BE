@@ -10,6 +10,12 @@ public enum MessageSendReason {
 	// 받는 사람이 0명
 	NO_RECIPIENTS,
 	// 받는 사람 전원이 이메일 경고라 보낼 수 있는 사람이 없음
-	NO_SENDABLE_RECIPIENTS
+	NO_SENDABLE_RECIPIENTS,
+	// 면접 공고의 서류 합격 안내인데 타임테이블이 아직 확정되지 않음
+	TIMETABLE_NOT_CONFIRMED,
+	// 면접 공고의 서류 합격 안내인데 확정한 타임테이블을 수정하는 중
+	TIMETABLE_EDITING,
+	// 면접 공고의 서류 합격 안내인데 장소가 비어 있는 면접이 있음
+	INTERVIEW_LOCATION_MISSING
 
 }
