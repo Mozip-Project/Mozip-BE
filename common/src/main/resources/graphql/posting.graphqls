@@ -418,6 +418,15 @@ extend type Mutation {
     """
     publishPosting(id: ID!): Posting!
     """
+    게시된 공고(RECRUITING ~ FINAL_RESULT) 수정. 상태는 그대로 유지함.
+    input은 savePostingDraft와 같은 타입이지만 1단계(기본 정보)와 2단계(모집 일정, 발표 예정일 포함)만 반영함.
+    positions/hasInterview/questions는 보내도 무시함(포지션·면접·문항은 제출된 지원서와 얽혀 있어 범위 밖).
+    저장 전에 publishPosting과 같은 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨).
+    DRAFT면 POSTING_409(reason: NOT_PUBLISHED), ENDED면 POSTING_409(reason: POSTING_ENDED).
+    이미 지난 recruitStartAt을 바꾸거나 recruitEndAt을 지난 시각으로 바꾸면 COMMON_400
+    """
+    updatePosting(id: ID!, input: PostingDraftInput!): Posting!
+    """
     공고 진행 단계를 정해진 순서로만 한 단계 전환하거나, DRAFT로 되돌림.
     RECRUITING -> DOC_REVIEW -> DOC_RESULT_NOTICE -> (비면접은 건너뜀) INTERVIEW -> FINAL_RESULT -> ENDED.
     to가 DRAFT면 현재 단계와 무관하게 허용함. savePostingDraft로 다시 수정하려면 이걸로 먼저 DRAFT로 되돌려야 함.

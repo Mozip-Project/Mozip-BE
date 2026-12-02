@@ -132,7 +132,10 @@ type Me {
     school: School
     "학교 메일 인증으로 인증한 메일. 학교 미인증이거나 메일 외 방식으로 인증했으면 null"
     schoolEmail: String
+    "조회마다 새로 발급되는 GET presigned URL"
     profileImageUrl: String
+    "이어 쓰기 저장(updateProfile.profileImageUrl) 때 그대로 다시 보냄"
+    profileImageFileKey: String
     department: String
     grade: Grade
     contactEmail: String

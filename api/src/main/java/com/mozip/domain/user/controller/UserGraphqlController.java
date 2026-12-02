@@ -79,6 +79,12 @@ public class UserGraphqlController {
 		return presignedProfileImageUrl(me.profileImageUrl());
 	}
 
+	// Me record의 profileImageUrl 필드 자체가 fileKey값이라 그대로 반환 (Application.profileImageFileKey와 같은 방식)
+	@SchemaMapping(typeName = "Me", field = "profileImageFileKey")
+	public String meProfileImageFileKey(Me me) {
+		return me.profileImageUrl();
+	}
+
 	@BatchMapping(typeName = "User", field = "profileImageUrl")
 	public Map<User, String> profileImageUrl(List<User> users) {
 		return users.stream().collect(LinkedHashMap::new,

@@ -138,6 +138,46 @@ public class PostingService {
 		return posting;
 	}
 
+	// 게시된(RECRUITING ~ FINAL_RESULT) 공고를 상태는 그대로 두고 수정. 1단계(기본 정보)와 2단계(모집 일정,
+	// 발표 예정일 포함)만 바꿀 수 있고 positions/hasInterview/questions는 입력에 들어 있어도 반영하지 않음
+	// (포지션/면접/문항은 제출된 지원서와 얽혀 있어 #156에서는 범위에서 뺌). 저장 전에 publishPosting과 같은
+	// 전체 검증을 함(실패하면 POSTING_400, 아무것도 저장 안 됨)
+	@Transactional
+	public Posting updatePosting(Long userId, Long postingId, PostingDraftInput input) {
+		Posting posting = findById(postingId);
+		requireOperator(userId, posting.getOrganization().getId());
+
+		if (posting.isDraft()) {
+			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.NOT_PUBLISHED)
+				.addContext("postingId", postingId);
+		}
+		if (posting.isEnded()) {
+			throw new BusinessException(PostingErrorCode.CONFLICT, PostingConflictReason.POSTING_ENDED)
+				.addContext("postingId", postingId);
+		}
+		validateScheduleNotInPast(posting, input);
+
+		applyBasicStep(posting, input);
+
+		validateRequiredSteps(posting);
+		return posting;
+	}
+
+	// "이미 지난 recruitStartAt 변경"과 "recruitEndAt을 지난 시각으로 변경"만 막음. 둘 다 now는 서울 시각 기준
+	// (validateRequiredSteps의 모집 종료 검사와 같은 이유)
+	private void validateScheduleNotInPast(Posting posting, PostingDraftInput input) {
+		LocalDateTime now = LocalDateTime.now(clock);
+		if (input.recruitStartAt() != null && posting.getRecruitStartAt() != null
+			&& !posting.getRecruitStartAt().isAfter(now) && !input.recruitStartAt().equals(posting.getRecruitStartAt())) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
+				.addContext("reason", "이미 지난 모집 시작 시각은 바꿀 수 없어요");
+		}
+		if (input.recruitEndAt() != null && !input.recruitEndAt().isAfter(now)) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT)
+				.addContext("reason", "모집 종료를 지난 시각으로 바꿀 수 없어요");
+		}
+	}
+
 	@Transactional
 	public Posting advanceStatus(Long userId, Long postingId, PostingStatus to) {
 		// 진행 중인 지원서 제출(공유 잠금)이 끝난 뒤에 단계를 바꾸도록 공고 행을 잠그고 읽음

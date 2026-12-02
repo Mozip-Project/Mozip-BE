@@ -14,6 +14,10 @@ public enum PostingConflictReason {
 	// FINAL_RESULT로 넘기려는데 최종 결과가 아직 확정되지 않음
 	FINAL_RESULT_NOT_CONFIRMED,
 	// 모집 기간(RECRUITING 상태이고 recruitStartAt~recruitEndAt 안)이 아닌데 지원서를 저장·제출하려 함
-	NOT_RECRUITING
+	NOT_RECRUITING,
+	// updatePosting을 DRAFT(아직 게시 전) 공고에 호출 (#156)
+	NOT_PUBLISHED,
+	// updatePosting을 ENDED 공고에 호출 (#156)
+	POSTING_ENDED
 
 }
