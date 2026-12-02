@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.file.dto.FilePurpose;
+import com.mozip.domain.file.service.FileService;
 import com.mozip.domain.organization.dto.CreateOrganizationInput;
 import com.mozip.domain.organization.dto.OrganizationRegistration;
 import com.mozip.domain.organization.dto.ResubmitOrganizationInput;
@@ -47,6 +48,7 @@ import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.CommonErrorCode;
 
 import lombok.RequiredArgsConstructor;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 @Service
 @RequiredArgsConstructor
@@ -70,6 +72,7 @@ public class OrganizationService {
 	private final SubscriptionService subscriptionService;
 	private final ApplicationEventPublisher eventPublisher;
 	private final OrganizationEmailVerificationService emailVerificationService;
+	private final FileService fileService;
 
 	@Transactional
 	public Organization updateLogo(Long organizationId, String fileKey, Long requesterId) {
@@ -90,6 +93,7 @@ public class OrganizationService {
 	@Transactional
 	public Organization createOrganization(Long userId, CreateOrganizationInput input) {
 		validate(input);
+		validateProofFileKey(input.proofFileKey());
 		String name = input.name().strip();
 		String email = emailVerificationService.normalize(input.email());
 		requireNameAvailable(name, null);
@@ -99,7 +103,7 @@ public class OrganizationService {
 			.orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND).addContext("userId", userId));
 		School school = findSchool(input.schoolId());
 		Organization organization = organizationRepository.save(Organization.create(name, input.type(),
-			input.councilLevel(), input.scope(), school, input.noTeam(), input.proofLink(), input.proofFileUrl(),
+			input.councilLevel(), input.scope(), school, input.noTeam(), input.proofLink(), input.proofFileKey(),
 			email));
 		memberRepository.save(Member.create(organization, user, null, MemberRole.REPRESENTATIVE));
 		subscriptionService.startFreeTrial(organization.getId());
@@ -122,6 +126,7 @@ public class OrganizationService {
 				.addContext("reviewStatus", organization.getReviewStatus());
 		}
 		validate(input);
+		validateProofFileKey(input.proofFileKey());
 		String name = input.name().strip();
 		String email = emailVerificationService.normalize(input.email());
 		boolean emailChanged = !email.equalsIgnoreCase(organization.getEmail());
@@ -133,7 +138,7 @@ public class OrganizationService {
 		School school = findSchool(input.schoolId());
 		String previousRejectReason = organization.getRejectReason();
 		organization.resubmit(name, input.type(), input.councilLevel(), input.scope(), school, email,
-			input.proofLink(), input.proofFileUrl());
+			input.proofLink(), input.proofFileKey());
 		if (emailChanged) {
 			emailVerificationService.consumeAfterCommit(email);
 		}
@@ -261,6 +266,22 @@ public class OrganizationService {
 		}
 	}
 
+	// 증빙 없이 등록/재등록할 수 있어 null은 통과. 값이 있으면 발급 당시 purpose와 다른 fileKey 재사용(다른 접두사)과
+	// 업로드가 실제로 끝나지 않은 fileKey(S3에 없음)를 막음
+	private void validateProofFileKey(String fileKey) {
+		if (fileKey == null) {
+			return;
+		}
+		if (!fileKey.startsWith(FilePurpose.ORG_PROOF.keyPrefix() + "/")) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("proofFileKey", fileKey);
+		}
+		try {
+			fileService.headObjectSize(fileKey);
+		} catch (NoSuchKeyException e) {
+			throw new BusinessException(CommonErrorCode.INVALID_INPUT).addContext("proofFileKey", fileKey);
+		}
+	}
+
 	// 미승인되지 않은 다른 단체가 같은 이름을 쓰면 ORG_409 NAME_DUPLICATED
 	private void requireNameAvailable(String name, Long excludedOrganizationId) {
 		if (organizationRepository.existsByNormalizedName(name.toLowerCase(Locale.ROOT), ReviewStatus.REJECTED,
@@ -285,7 +306,7 @@ public class OrganizationService {
 			organization.getType(), organization.getCouncilLevel(), organization.getScope(),
 			school == null ? null : school.getName(), representative.getId(), representative.getName(),
 			organization.getEmail(), organization.getProofLink(), organization.getProofFileUrl(),
-			previousRejectReason));
+			organization.getProofFileKey(), previousRejectReason));
 	}
 
 	// 학생회가 아니면 활동 분야 1개 이상, 학생회는 활동 분야 없음

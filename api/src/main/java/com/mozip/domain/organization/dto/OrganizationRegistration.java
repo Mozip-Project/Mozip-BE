@@ -21,6 +21,7 @@ public interface OrganizationRegistration {
 
 	String proofLink();
 
-	String proofFileUrl();
+	// 파일 업로드 URL 발급(POST /api/files/presigned-url, purpose=ORG_PROOF)으로 받은 fileKey
+	String proofFileKey();
 
 }
