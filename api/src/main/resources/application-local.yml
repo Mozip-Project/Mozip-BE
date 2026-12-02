@@ -39,6 +39,13 @@ auth:
   cors:
     allowed-origins: http://localhost:3000
 
+devtools:
+  # 회원가입 테스트용 고정 인증번호 (dev와 동일): 0100000XXXX 번호, 아무거나@test.mozip.dev 메일에 000000 입력
+  test-verification:
+    enabled: true
+    phone-prefix: "0100000"
+    email-domain: "test.mozip.dev"
+
 logging:
   level:
     org.hibernate.SQL: debug

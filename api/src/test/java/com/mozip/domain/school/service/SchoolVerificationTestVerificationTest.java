@@ -50,8 +50,10 @@ class SchoolVerificationTestVerificationTest {
 
 	@BeforeEach
 	void setUp() {
-		testDomainSchool = schoolRepository.save(School.create(
-			"테스트 도메인 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), "test.verify.fixture"));
+		// test.verify.fixture 학교는 TestVerificationSchoolSeeder가 앱 시작 시 이미 만들어 둠(find-or-create로 재사용)
+		testDomainSchool = schoolRepository.findByEmailDomain("test.verify.fixture")
+			.orElseGet(() -> schoolRepository.save(School.create(
+				"테스트 도메인 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000), "test.verify.fixture")));
 		normalSchool = schoolRepository.save(School.create(
 			"일반 대학교 " + ThreadLocalRandom.current().nextInt(1_000_000),
 			"normal" + ThreadLocalRandom.current().nextInt(1_000_000) + ".ac.kr"));
