@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.graphql.server.WebGraphQlInterceptor;
 
 import graphql.GraphqlErrorBuilder;
+import graphql.analysis.FieldComplexityEnvironment;
 import graphql.analysis.MaxQueryComplexityInstrumentation;
 import graphql.execution.AbortExecutionException;
 import graphql.schema.GraphQLTypeUtil;
@@ -23,6 +24,10 @@ public class GraphqlLimitConfiguration {
 	@Bean
 	MaxQueryComplexityInstrumentation queryComplexityInstrumentation(GraphqlLimitProperties limits) {
 		return new MaxQueryComplexityInstrumentation(limits.complexity(), (environment, childComplexity) -> {
+			// __schema, __type 하위는 스키마 조회라 리스트 중첩 배수를 적용하지 않음 (GraphqlAuthInstrumentation.isIntrospection()과 같은 기준)
+			if (isIntrospection(environment)) {
+				return 1;
+			}
 			int multiplier = 1;
 			if (GraphQLTypeUtil.isList(GraphQLTypeUtil.unwrapNonNull(environment.getFieldDefinition().getType()))) {
 				multiplier = 10;
@@ -34,6 +39,11 @@ public class GraphqlLimitConfiguration {
 			}
 			return (int)Math.min(limits.complexity() + 1L, 1L + (long)multiplier * childComplexity);
 		}, info -> { throw rejected("COMPLEXITY"); });
+	}
+
+	private static boolean isIntrospection(FieldComplexityEnvironment environment) {
+		return environment.getField().getName().startsWith("__")
+			|| environment.getParentType().getName().startsWith("__");
 	}
 
 	@Bean

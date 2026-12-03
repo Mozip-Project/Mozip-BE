@@ -33,6 +33,10 @@ public class GraphqlBudgetInstrumentation extends SimplePerformantInstrumentatio
 		if (selections == null) return;
 		if (hops > 100) throw GraphqlLimitConfiguration.rejected("FRAGMENTS");
 		for (var selection : selections.getSelections()) {
+			// __schema, __type, __typename 아래는 스키마 조회라 비용 제한에서 제외 (GraphqlAuthInstrumentation.isIntrospection()과 같은 기준)
+			if (selection instanceof Field field && isIntrospection(field)) {
+				continue;
+			}
 			if (++budget[2] > limits.fields() * 4L) throw GraphqlLimitConfiguration.rejected("FIELDS");
 			if (selection instanceof Field field) {
 				if (++budget[0] > limits.fields()) throw GraphqlLimitConfiguration.rejected("FIELDS");
@@ -47,5 +51,9 @@ public class GraphqlBudgetInstrumentation extends SimplePerformantInstrumentatio
 				count(fragment.getSelectionSet(), fragments, depth, hops + 1, budget);
 			}
 		}
+	}
+
+	private static boolean isIntrospection(Field field) {
+		return field.getName().startsWith("__");
 	}
 }
