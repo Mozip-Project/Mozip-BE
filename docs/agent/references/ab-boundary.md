@@ -69,7 +69,9 @@
 ## 아직 결정 안 된 것
 
 - #201(결과 안내/공지 MOZIP 알림 생성)에서 "기획 확인"으로 남긴 것
-  - 공지(`sendNotice`) 알림 title은 #245에서 기획 확정: 고정 문구 대신 운영진이 입력한 `message.getSubject()`를 그대로 씀
+  - 공지(`sendNotice`) 알림 title은 #245에서 기획 확정: "{단체명} 새로운 공지가 도착했어요" 고정 문구를 유지하고,
+    단체명 자리는 `posting.getOrganization().getName()`으로 채움. 운영진이 입력한 `subject`는 알림 title에 쓰지 않음
+    (이메일 제목에만 씀)
   - `DefaultMessageNotifier`의 DOC_RESULT/FINAL_RESULT 알림 title은 아직 "서류 결과가 발표됐어요"/"최종 결과가 발표됐어요"로
     고정 문구. 기획 미확정 상태라 임시값 그대로 두고, 확정되면 `DefaultMessageNotifier`의 상수만 바꾸면 됨
   - 알림의 `linkUrl`은 화면이 아직 없어 null로 둠
