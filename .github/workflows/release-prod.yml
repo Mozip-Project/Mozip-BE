@@ -60,6 +60,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       # 5. API/Worker jar 빌드 (api, worker Dockerfile이 build/libs/app.jar를 COPY함)
+      - name: Install WebP tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends webp
+
       - name: Build
         run: ./gradlew build
 

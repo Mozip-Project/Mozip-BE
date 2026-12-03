@@ -30,7 +30,9 @@ worker Docker 이미지에 배포 OS의 보안 업데이트를 받는 `webp` 패
 
 AWS 콘솔에서 WebP 기능을 설정하거나 이를 위해 새 콘솔 사용자를 만들 필요는 없다. 기존 worker 자격 증명에 권한이 있으면 서버 배포 설정만 바꾸면 된다. 권한이 없다면 AWS 관리자가 해당 자격 증명의 권한을 수정한다.
 
-Kubernetes worker는 기존 ConfigMap의 `S3_BUCKET`과 `AWS_REGION`을 위 `AWS_S3_*` 설정에 연결한다. AWS 자격 증명은 기존 `mozip-secret` 참조를 사용한다. dev/prod ConfigMap의 `IMAGES_WEBP_ENABLED`는 `false`로 추가했으며, 검증할 환경에서 `true`로 바꾼 다음 ConfigMap을 동기화하고 worker를 재배포한다. ConfigMap만 수정하면 이미 실행 중인 프로세스의 환경 변수가 바뀌지 않는다.
+Kubernetes worker는 기존 ConfigMap의 `S3_BUCKET`과 `AWS_REGION`을 위 `AWS_S3_*` 설정에 연결한다. AWS 자격 증명은 기존 `mozip-secret` 참조를 사용한다. 개발 ConfigMap의 `IMAGES_WEBP_ENABLED`는 `true`, 운영은 개발 검증 전까지 `false`로 둔다. 활성화 값을 바꾸면 ConfigMap을 동기화하고 worker를 재배포한다. ConfigMap만 수정하면 이미 실행 중인 프로세스의 환경 변수가 바뀌지 않는다.
+
+CI뿐 아니라 개발/운영 이미지 배포 워크플로도 Gradle 테스트 전에 `webp` 패키지를 설치한다. 실제 인코더를 호출하는 테스트가 배포 환경에서도 같은 방식으로 실행돼야 한다.
 
 개발 환경에서 JPG/투명 PNG를 등록하고 worker 로그, DB의 `.webp` 참조, 응답 Content-Type, 크기와 투명도를 확인한 뒤 운영에 적용한다. 한 번에 5개 키를 처리하며 Redis의 10분 잠금으로 배치 중복을 줄인다. 변환 자체는 30초 제한이며 이미지 전용 스레드를 사용한다. 양이 많으면 활성화 전에 처리 속도와 worker CPU/메모리를 확인한다.
 

@@ -59,6 +59,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       # 5. 테스트
+      - name: Install WebP tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends webp
+
       - name: Run Tests
         run: ./gradlew clean test
 
