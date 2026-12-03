@@ -40,7 +40,8 @@ class ImageConversionServiceTest {
 	private final WebpEncoder encoder = mock(WebpEncoder.class);
 	private final ImageReferenceRepository references = mock(ImageReferenceRepository.class);
 	private final ImageConversionService service = new ImageConversionService(s3,
-		new S3Properties("test", "ap-northeast-2", Duration.ofMinutes(10), Duration.ofMinutes(10)), encoder, references);
+		new S3Properties("test", "ap-northeast-2", Duration.ofMinutes(10), Duration.ofMinutes(10),
+			Duration.ofHours(24), Duration.ofHours(23)), encoder, references);
 	private final String original = "org-logo/2026/12/a.png";
 	private final byte[] source = {1, 2, 3};
 	private final byte[] encoded = {4, 5, 6};
