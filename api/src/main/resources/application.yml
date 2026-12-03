@@ -91,6 +91,13 @@ devtools:
     # 켤 수 있는 프로필 (그 외에서 켜면 앱 시작 실패, prod 추가 금지)
     allowed-profiles: local, dev
 
+  # 운영 시연용 휴대폰 인증 횟수 제한 해제. phones에 정확히 일치하는 번호만 재요청 쿨다운과 틀린 코드 횟수 제한을 건너뜀
+  # (고정 인증번호가 아니라 실제 랜덤 인증번호를 그대로 SMS로 보냄). test-verification과 달리 prod에서도 켤 수 있음
+  # 번호는 레포에 커밋하지 않고 배포 시 환경변수로만 설정. 시연이 끝나면 DEMO_VERIFICATION_ENABLED를 꺼서 바로 되돌림
+  demo-verification:
+    enabled: ${DEMO_VERIFICATION_ENABLED:false}
+    phones: ${DEMO_VERIFICATION_PHONES:}
+
 management:
   endpoints:
     web:

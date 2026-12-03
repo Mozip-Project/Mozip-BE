@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import com.mozip.devtools.demoverification.DemoVerificationTargets;
 import com.mozip.devtools.testverification.TestVerificationTargets;
 import com.mozip.domain.sms.service.SmsTaskPublisher;
 import com.mozip.domain.user.exception.UserErrorCode;
@@ -28,15 +29,17 @@ public class PhoneVerificationService {
 	private final UserRepository userRepository;
 	private final SmsTaskPublisher smsTaskPublisher;
 	private final TestVerificationTargets testVerificationTargets;
+	private final DemoVerificationTargets demoVerificationTargets;
 
 	// 로그인 없이도 호출 가능(@public). 이미 가입된 번호면 USER_001, 60초 안에 다시 요청하면 USER_429
 	// 테스트 번호(devtools.test-verification)면 고정 코드를 저장하고 SMS 발송 작업은 넘기지 않음
+	// 시연 번호(devtools.demo-verification)는 쿨다운만 건너뛰고 인증번호는 그대로 랜덤 생성해 실제 SMS로 보냄
 	@Transactional
 	public boolean requestPhoneVerification(String phone) {
 		if (userRepository.existsByPhone(phone)) {
 			throw new BusinessException(UserErrorCode.DUPLICATE_PHONE).addContext("phone", phone);
 		}
-		if (codeRepository.isOnCooldown(phone)) {
+		if (!demoVerificationTargets.isTarget(phone) && codeRepository.isOnCooldown(phone)) {
 			throw new BusinessException(UserErrorCode.TOO_MANY_REQUESTS).addContext("phone", phone);
 		}
 
@@ -58,7 +61,7 @@ public class PhoneVerificationService {
 	}
 
 	// 가입 폼의 나머지 입력을 채우기 전에 코드가 맞는지 확인. 로그인 불필요(@public).
-	// 코드 불일치/만료는 에러 없이 false만 반환함(틀린 코드 기록 같은 부수효과는 남음).
+	// 코드 불일치/만료는 에러 없이 false만 반환함(틀린 코드 기록 같은 부수효과는 남음, 시연 번호는 기록하지 않아 횟수로 무효화되지 않음).
 	// 성공하면 코드는 지우고 confirmed로 표시(10분), 실제 가입(verifyForSignup)은 이 표시만 확인함
 	@Transactional
 	public boolean verifyPhone(String phone, String code) {
@@ -67,7 +70,9 @@ public class PhoneVerificationService {
 			return false;
 		}
 		if (!savedCode.equals(code)) {
-			codeRepository.recordWrongAttempt(phone);
+			if (!demoVerificationTargets.isTarget(phone)) {
+				codeRepository.recordWrongAttempt(phone);
+			}
 			return false;
 		}
 		codeRepository.deleteCode(phone);
