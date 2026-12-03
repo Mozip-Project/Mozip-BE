@@ -55,6 +55,22 @@ spec:
               value: health,prometheus
             - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
               value: "true"
+            - name: AWS_S3_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: mozip-config
+                  key: S3_BUCKET
+            - name: AWS_S3_REGION
+              valueFrom:
+                configMapKeyRef:
+                  name: mozip-config
+                  key: AWS_REGION
+            - name: IMAGES_WEBP_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: mozip-config
+                  key: IMAGES_WEBP_ENABLED
+                  optional: true
             # Secret에 같은 키가 남아 있어도 저장소의 공급자 설정을 우선한다
             - name: MAIL_PROVIDER
               valueFrom:
