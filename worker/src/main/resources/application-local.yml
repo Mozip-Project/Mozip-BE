@@ -1,4 +1,7 @@
 # 로컬 개발 환경이며, compose.yaml 값과 맞춤
+# api와 동시에 띄울 때 8080 포트가 겹치므로 worker는 8081 사용
+server:
+  port: 8081
 spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/mozip
