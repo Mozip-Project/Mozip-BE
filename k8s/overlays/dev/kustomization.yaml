@@ -59,7 +59,7 @@ replacements:
 images:
 - name: ghcr.io/mozip-project/mozip-api
   newName: ghcr.io/mozip-project/mozip-api
-  newTag: 76f0f8af48ea26e94ed0591d16396d19ba5a822a
+  newTag: e8ebfa5189d8a678427e2eaaec42cc980292c1f8
 - name: ghcr.io/mozip-project/mozip-worker
   newName: ghcr.io/mozip-project/mozip-worker
-  newTag: 76f0f8af48ea26e94ed0591d16396d19ba5a822a
+  newTag: e8ebfa5189d8a678427e2eaaec42cc980292c1f8
