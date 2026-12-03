@@ -117,6 +117,29 @@ class MessageEntityTest {
 			.isInstanceOf(IllegalArgumentException.class);
 	}
 
+	@Test
+	@DisplayName("PENDING 전달만 성공으로 바꿀 수 있다")
+	void marksDeliverySuccessOnlyWhenPending() {
+		MessageDelivery delivery = MessageDelivery.create(create("제목", "본문"), null, "applicant@gmail.com");
+
+		delivery.markSuccess();
+
+		assertThat(delivery.getStatus()).isEqualTo(MessageDeliveryStatus.SUCCESS);
+		assertThatThrownBy(delivery::markSuccess).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("PENDING 전달만 실패로 바꿀 수 있고 사유가 남는다")
+	void marksDeliveryFailedOnlyWhenPending() {
+		MessageDelivery delivery = MessageDelivery.create(create("제목", "본문"), null, "applicant@gmail.com");
+
+		delivery.markFailed("메일 발송 재시도 초과");
+
+		assertThat(delivery.getStatus()).isEqualTo(MessageDeliveryStatus.FAILED);
+		assertThat(delivery.getFailReason()).isEqualTo("메일 발송 재시도 초과");
+		assertThatThrownBy(() -> delivery.markFailed("다시")).isInstanceOf(IllegalArgumentException.class);
+	}
+
 	private Message create(String subject, String body) {
 		return Message.create(null, sender, MessageType.DOC_RESULT, MessageTarget.PASS, subject, body);
 	}

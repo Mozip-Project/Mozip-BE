@@ -60,6 +60,10 @@ HELP.md
 local/
 .claude/settings.local.json
 
+### Node 개발 도구 ###
+node_modules/
+tools/api-mcp/dist/
+
 ### k8s secret
 /k8s/overlays/*/secret*.yaml
 !/k8s/overlays/*/*.example.yaml

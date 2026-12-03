@@ -14,6 +14,7 @@ allprojects {
 
 subprojects {
 	apply plugin: 'java'
+	apply plugin: 'jacoco'
 	apply plugin: 'io.spring.dependency-management'
 
 	java {
@@ -43,5 +44,14 @@ subprojects {
 
 	tasks.named('test') {
 		useJUnitPlatform()
+		finalizedBy tasks.named('jacocoTestReport')
+	}
+
+	jacoco { toolVersion = '0.8.16' }
+	tasks.named('jacocoTestReport') {
+		reports {
+			xml.required = true
+			html.required = true
+		}
 	}
 }

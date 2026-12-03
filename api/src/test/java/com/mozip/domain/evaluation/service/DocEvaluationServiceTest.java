@@ -426,6 +426,65 @@ class DocEvaluationServiceTest {
 		assertThat(page(DocEvaluationTab.EVALUATED, null, null).totalCount()).isEqualTo(1);
 	}
 
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	@DisplayName("완료된 평가의 자동 저장은 의견과 답변한 문항 점수를 지울 수 없다")
+	void savedAutoSaveRejectsMissingRequiredValues(boolean missingOpinion) {
+		Application application = submitApplication("김지원", posting, backend,
+			List.of(new AnswerInput(commonQuestion.getId(), "지원 동기", null)));
+		DocEvaluation saved = docEvaluationService.save(operator.getId(),
+			input(application, Opinion.PASS, backendScores(4, 5), "기존 평가"), true).evaluation();
+		LocalDateTime submittedAt = saved.getSubmittedAt();
+
+		assertBusinessError(() -> docEvaluationService.save(operator.getId(),
+			input(application, missingOpinion ? null : Opinion.HOLD,
+				missingOpinion ? backendScores(4, 5) : List.of(), "잘못된 변경"), false),
+			CommonErrorCode.INVALID_INPUT,
+			missingOpinion ? DocEvaluationInputReason.OPINION_REQUIRED : DocEvaluationInputReason.SCORE_REQUIRED);
+
+		assertThat(saved.getStatus()).isEqualTo(DocEvaluationStatus.SAVED);
+		assertThat(saved.getOpinion()).isEqualTo(Opinion.PASS);
+		assertThat(saved.getScores()).containsExactly(new DocScore(commonQuestion.getId(), 4),
+			new DocScore(backendQuestion.getId(), 5));
+		assertThat(saved.getMemo()).isEqualTo("기존 평가");
+		assertThat(saved.getSubmittedAt()).isEqualTo(submittedAt);
+	}
+
+	@Test
+	@DisplayName("재가입한 운영진의 상세, 목록, 칩과 남은 평가 수는 현재 소속의 평가만 사용한다")
+	void rejoinedOperatorUsesCurrentMembership() {
+		Application first = submitApplication("첫 지원자", backend);
+		Application second = submitApplication("다음 지원자", backend);
+		DocEvaluation oldEvaluation = docEvaluationService.save(operator.getId(),
+			input(first, Opinion.PASS, backendScores(5, 5), null), true).evaluation();
+		docEvaluationService.save(operator.getId(), input(second, Opinion.PASS, backendScores(5, 5), null), true);
+		Member formerMember = oldEvaluation.getMember();
+		formerMember.leave(LocalDateTime.now());
+		memberRepository.flush();
+		Member currentMember = memberRepository.saveAndFlush(
+			Member.create(organization, operator, null, MemberRole.OPERATOR));
+
+		assertThat(docEvaluationService.findMyEvaluation(operator.getId(), first.getId())).isNull();
+		assertThat(page(DocEvaluationTab.EVALUATED, null, null).totalCount()).isZero();
+		SaveDocEvaluationPayload draft = docEvaluationService.save(operator.getId(),
+			input(first, null, null, "새 평가"), false);
+		assertThat(draft.remainingCount()).isEqualTo(2);
+		assertThat(draft.nextUnevaluatedApplicationId()).isEqualTo(second.getId());
+		assertThat(draft.evaluation().getMember().getId()).isEqualTo(currentMember.getId());
+		assertThat(docEvaluationService.findMyEvaluation(operator.getId(), first.getId()).getId())
+			.isEqualTo(draft.evaluation().getId());
+		assertThat(page(DocEvaluationTab.NOT_EVALUATED, null, null).totalCount()).isEqualTo(2);
+		assertThat(docEvaluationService.findApplicationChips(operator.getId(), posting.getId(),
+			DocEvaluationTab.EVALUATED, null, null, ApplicationSort.SUBMITTED_DESC)).isEmpty();
+
+		SaveDocEvaluationPayload completed = docEvaluationService.save(operator.getId(),
+			input(first, Opinion.FAIL, backendScores(1, 1), null), true);
+		assertThat(completed.remainingCount()).isEqualTo(1);
+		assertThat(completed.nextUnevaluatedApplicationId()).isEqualTo(second.getId());
+		assertThat(page(DocEvaluationTab.EVALUATED, null, null).totalCount()).isEqualTo(1);
+		assertThat(oldEvaluation.getOpinion()).isEqualTo(Opinion.PASS);
+	}
+
 	@Test
 	@DisplayName("아직 평가를 시작하지 않은 지원서의 내 평가는 null이고, 다른 운영진의 평가는 내 평가로 나오지 않는다")
 	void myEvaluationIsPerOperator() {

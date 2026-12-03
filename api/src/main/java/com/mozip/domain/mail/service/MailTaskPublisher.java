@@ -1,59 +1,56 @@
 package com.mozip.domain.mail.service;
 
-import java.util.LinkedHashMap;
+import java.time.Instant;
 import java.util.Map;
 
 import org.springframework.dao.DataAccessException;
-import org.springframework.data.redis.connection.stream.StreamRecords;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import com.mozip.domain.mail.exception.MailErrorCode;
+import com.mozip.domain.school.repository.SchoolEmailVerificationCodeRepository;
 import com.mozip.global.exception.BusinessException;
-import com.mozip.global.redis.MailTaskStream;
-import com.mozip.global.redis.WorkerChannel;
+import com.mozip.global.redis.WorkerTaskPublisher;
 import com.mozip.global.redis.WorkerTaskType;
 
 import lombok.RequiredArgsConstructor;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
-// 메일 발송을 worker에 비동기로 맡김(결정 006, Redis 리스너는 worker). B(결과 안내)도 publishSendMail로 메일을 보냄
+// 발행 성공은 큐 적재만 보장한다. worker가 전달 상태와 재시도를 관리한다 (결정 012).
 @Component
 @RequiredArgsConstructor
 public class MailTaskPublisher {
 
-	private final StringRedisTemplate redisTemplate;
-	private final ObjectMapper objectMapper;
+	private final WorkerTaskPublisher taskPublisher;
+	private final SchoolEmailVerificationCodeRepository codes;
 
-	// 운영진이 보내는 일반 메일(결과 안내 등). MailTaskStream(Redis Stream)에 넣어 worker가 실패 시 최초 시도 포함 총 4번까지 재시도하고,
-	// 다 소진하면 DLQ로 옮김. 여기서 보장하는 건 "스트림에 들어갔다"뿐이고 실제 발송 성공 여부는 worker가 결정함
 	public void publishSendMail(String to, String subject, String body) {
-		Map<String, String> fields = Map.of(
-			"type", WorkerTaskType.SEND_MAIL.name(),
-			"to", to,
-			"subject", subject,
-			"body", body);
-		try {
-			redisTemplate.opsForStream().add(StreamRecords.newRecord().ofMap(fields).withStreamKey(MailTaskStream.KEY));
-		} catch (DataAccessException e) {
-			throw new BusinessException(MailErrorCode.SEND_FAILED).addContext("cause", e.getClass().getSimpleName());
-		}
+		publish(WorkerTaskType.SEND_MAIL, Map.of("to", to, "subject", subject, "body", body));
 	}
 
-	// 학교 인증 메일 전용. 재시도는 없고(코드가 곧 만료돼 재요청이 쉬움), worker가 보낸 뒤
-	// school:verify:status:{email}에 성공/실패를 남겨 schoolEmailVerificationStatus로 조회 가능
+	public void publishMessageDelivery(Long deliveryId, String to, String subject, String body) {
+		publish(WorkerTaskType.MESSAGE_DELIVERY, Map.of("deliveryId", deliveryId.toString(),
+			"to", to, "subject", subject, "body", body));
+	}
+
 	public void publishSchoolVerificationMail(String to, String subject, String body) {
-		Map<String, Object> payload = new LinkedHashMap<>();
-		payload.put("type", WorkerTaskType.SCHOOL_VERIFICATION_MAIL.name());
-		payload.put("to", to);
-		payload.put("subject", subject);
-		payload.put("body", body);
 		try {
-			redisTemplate.convertAndSend(WorkerChannel.TASKS, objectMapper.writeValueAsString(payload));
-		} catch (DataAccessException | JacksonException e) {
-			throw new BusinessException(MailErrorCode.SEND_FAILED).addContext("cause", e.getClass().getSimpleName());
+			publish(WorkerTaskType.SCHOOL_VERIFICATION_MAIL, Map.of(
+				"to", to, "subject", subject, "body", body,
+				"verificationCode", codes.findCode(to).orElseThrow(),
+				"expiresAt", Instant.now().plus(SchoolEmailVerificationCodeRepository.CODE_TTL).toString()));
+		} catch (DataAccessException e) {
+			throw failure(e);
 		}
 	}
 
+	private void publish(WorkerTaskType type, Map<String, String> fields) {
+		try {
+			taskPublisher.publish(type, fields);
+		} catch (DataAccessException e) {
+			throw failure(e);
+		}
+	}
+
+	private static BusinessException failure(DataAccessException error) {
+		return new BusinessException(MailErrorCode.SEND_FAILED).addContext("cause", error.getClass().getSimpleName());
+	}
 }

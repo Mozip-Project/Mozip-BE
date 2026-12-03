@@ -14,6 +14,8 @@ import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 
+import com.mozip.domain.message.entity.Message;
+import com.mozip.domain.message.repository.MessageRepository;
 import com.mozip.domain.notification.dto.UpdateNotificationSettingsInput;
 import com.mozip.domain.notification.entity.Notification;
 import com.mozip.domain.notification.service.NotificationService;
@@ -32,6 +34,7 @@ public class NotificationGraphqlController {
 
 	private final NotificationService notificationService;
 	private final OrganizationRepository organizationRepository;
+	private final MessageRepository messageRepository;
 
 	@QueryMapping
 	public List<Notification> notifications(@Argument Role role, @Argument int page, @Argument int size,
@@ -64,6 +67,22 @@ public class NotificationGraphqlController {
 				return countsByUserAndTab.computeIfAbsent(List.of(userId, tab),
 					key -> notificationService.unreadCount(userId, tab));
 			}));
+	}
+
+	// 결과 안내, 공지 알림이 가리키는 메시지. messageId가 없는 알림(그 외 타입)은 null
+	@BatchMapping(typeName = "Notification", field = "message")
+	public Map<Notification, Message> message(List<Notification> notifications) {
+		List<Long> messageIds = notifications.stream()
+			.map(Notification::getMessageId)
+			.filter(Objects::nonNull)
+			.distinct()
+			.toList();
+		Map<Long, Message> messagesById = messageRepository.findAllById(messageIds).stream()
+			.collect(Collectors.toMap(Message::getId, Function.identity()));
+		return notifications.stream()
+			.filter(notification -> notification.getMessageId() != null)
+			.collect(Collectors.toMap(Function.identity(),
+				notification -> messagesById.get(notification.getMessageId())));
 	}
 
 	// 알림 목록을 조회할 때 각 알림의 organization을 한 번에 로딩 (N+1 방지)

@@ -32,7 +32,7 @@ class SesMailSenderTest {
 
 	@BeforeEach
 	void setUp() {
-		SesProperties sesProperties = new SesProperties("ap-northeast-2", "noreply@mo-zip.com", "모집");
+		SesProperties sesProperties = new SesProperties("ap-northeast-2", "noreply@mo-zip.com", "모집", 1000);
 		sesMailSender = new SesMailSender(sesV2Client, sesProperties);
 	}
 

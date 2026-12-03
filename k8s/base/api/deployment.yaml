@@ -15,8 +15,14 @@ spec:
     spec:
       imagePullSecrets:
         - name: ghcr-secret
-      nodeSelector:
-        kubernetes.io/hostname: k8s-worker
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: mozip-api
+      terminationGracePeriodSeconds: 45
 
       containers:
         - name: mozip-api
@@ -25,10 +31,27 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
 
           env:
             - name: TZ
               value: Asia/Seoul
+            # Flannel Pod CIDR. Traefik appends the actual peer; parse from the trusted right-hand side.
+            - name: AUTH_LOGIN_LIMIT_TRUSTED_PROXIES
+              value: "10.244.0.0/16"
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: NATIVE
+            - name: SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES
+              value: '10\.244\.[0-9]{1,3}\.[0-9]{1,3}'
+            - name: MANAGEMENT_SERVER_PORT
+              value: "9090"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: health,prometheus
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS
+              value: "true"
+            - name: MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS
+              value: "true"
             # Secret에 같은 키가 남아 있어도 저장소의 공급자 설정을 우선한다
             - name: MAIL_PROVIDER
               valueFrom:
@@ -53,14 +76,14 @@ spec:
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: metrics
             failureThreshold: 30
             periodSeconds: 10
 
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
-              port: http
+              port: metrics
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
@@ -68,7 +91,7 @@ spec:
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: metrics
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3

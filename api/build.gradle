@@ -5,6 +5,7 @@ plugins {
 dependencies {
 	implementation project(':common')
 	implementation 'org.springframework.boot:spring-boot-starter'
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-graphql'
@@ -36,4 +37,14 @@ tasks.named('bootJar') {
 tasks.named('test') {
 	// 통합 테스트 컨텍스트 캐시가 커지면서 발생하는 힙 부족을 방지
 	maxHeapSize = '1g'
+}
+
+// 테스트 클래스패스와 일회용 Testcontainers만 사용하며 운영 JAR에는 들어가지 않는다.
+tasks.register('performanceServer', JavaExec) {
+	dependsOn testClasses
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.mozip.performance.PerformanceServer'
+	workingDir = rootProject.projectDir
+	maxHeapSize = '768m'
+	jvmArgs '-XX:ActiveProcessorCount=2'
 }

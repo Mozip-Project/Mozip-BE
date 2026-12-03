@@ -5,6 +5,9 @@ plugins {
 dependencies {
 	implementation project(':common')
 	implementation 'org.springframework.boot:spring-boot-starter'
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+	implementation 'io.micrometer:micrometer-core'
+	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	// WorkerChannel.TASKS로 받은 JSON 메시지를 읽을 ObjectMapper (common은 S3처럼 api 쪼에서도 쓰는 타입만 올림)
 	implementation 'org.springframework.boot:spring-boot-starter-json'
@@ -15,6 +18,8 @@ dependencies {
 	implementation 'com.solapi:sdk:1.2.0'
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+	testImplementation testFixtures(project(':common'))
 }
 
 tasks.named('bootJar') {

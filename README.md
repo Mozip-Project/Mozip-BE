@@ -9,6 +9,7 @@
 - [`docs/agent/references/`](docs/agent/references/) A/B 도메인 경계, 에러 코드 표
 - [`docs/agent/decisions/`](docs/agent/decisions/) 구조와 규칙을 그렇게 정한 이유
 - [`db/README.md`](db/README.md) DDL 파일 관리
+- [`tools/api-mcp/README.md`](tools/api-mcp/README.md) Swagger/GraphQL MCP와 Claude 기반 디스코드 개발용 봇
 
 ## 실행
 

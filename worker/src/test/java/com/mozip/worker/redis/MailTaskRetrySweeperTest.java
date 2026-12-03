@@ -33,7 +33,8 @@ class MailTaskRetrySweeperTest {
 	@SuppressWarnings("unchecked")
 	private final StreamOperations<String, String, String> streamOperations = mock(StreamOperations.class);
 	private final MailTaskProcessor processor = mock(MailTaskProcessor.class);
-	private final MailTaskRetrySweeper sweeper = new MailTaskRetrySweeper(redisTemplate, processor);
+	private final TaskDeliveryStore deliveries = mock(TaskDeliveryStore.class);
+	private final MailTaskRetrySweeper sweeper = new MailTaskRetrySweeper(redisTemplate, processor, deliveries, new WorkerIdentity());
 
 	@Test
 	@DisplayName("idle 시간이 60초 안이면 재시도도 DLQ 이동도 하지 않는다 (다른 컨슈머가 처리 중일 수 있음)")
@@ -67,8 +68,7 @@ class MailTaskRetrySweeperTest {
 
 		sweeper.sweep();
 
-		verify(streamOperations).add(argThat(record -> MailTaskStream.DLQ_KEY.equals(record.getStream())));
-		verify(streamOperations).acknowledge(eq(MailTaskStream.CONSUMER_GROUP), eq(claimed));
+		verify(deliveries).deadLetter(claimed, "RETRY_EXHAUSTED");
 		verify(processor, never()).process(any());
 	}
 
@@ -76,7 +76,7 @@ class MailTaskRetrySweeperTest {
 	@DisplayName("pending 조회가 실패해도 예외를 던지지 않는다")
 	void swallowsPendingLookupFailure() {
 		when(redisTemplate.<String, String>opsForStream()).thenReturn(streamOperations);
-		when(streamOperations.pending(eq(MailTaskStream.KEY), any(Consumer.class), any(), anyLong()))
+		when(streamOperations.pending(eq(MailTaskStream.KEY), eq(MailTaskStream.CONSUMER_GROUP), any(), anyLong()))
 			.thenThrow(new RuntimeException("Redis 장애"));
 
 		assertThat(sweeper).isNotNull();
@@ -85,7 +85,7 @@ class MailTaskRetrySweeperTest {
 
 	private void stubPending(PendingMessage... messages) {
 		when(redisTemplate.<String, String>opsForStream()).thenReturn(streamOperations);
-		when(streamOperations.pending(eq(MailTaskStream.KEY), any(Consumer.class), any(), anyLong()))
+		when(streamOperations.pending(eq(MailTaskStream.KEY), eq(MailTaskStream.CONSUMER_GROUP), any(), anyLong()))
 			.thenReturn(new PendingMessages(MailTaskStream.CONSUMER_GROUP, List.of(messages)));
 	}
 
@@ -99,7 +99,7 @@ class MailTaskRetrySweeperTest {
 	}
 
 	private PendingMessage pendingMessage(String id, Duration elapsed, long deliveryCount) {
-		return new PendingMessage(RecordId.of(id), Consumer.from(MailTaskStream.CONSUMER_GROUP, MailTaskStream.CONSUMER_NAME),
+		return new PendingMessage(RecordId.of(id), Consumer.from(MailTaskStream.CONSUMER_GROUP, "dead-worker"),
 			elapsed, deliveryCount);
 	}
 

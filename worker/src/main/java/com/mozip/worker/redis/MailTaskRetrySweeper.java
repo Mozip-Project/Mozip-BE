@@ -5,12 +5,10 @@ import java.util.List;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.RedisStreamCommands.XClaimOptions;
-import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.PendingMessage;
 import org.springframework.data.redis.connection.stream.PendingMessages;
 import org.springframework.data.redis.connection.stream.RecordId;
-import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -34,6 +32,9 @@ public class MailTaskRetrySweeper {
 
 	private final StringRedisTemplate redisTemplate;
 	private final MailTaskProcessor processor;
+	private final TaskDeliveryStore deliveries;
+	private final WorkerIdentity identity;
+	private String cursor;
 
 	@Scheduled(fixedDelay = 30_000)
 	public void sweep() {
@@ -41,22 +42,24 @@ public class MailTaskRetrySweeper {
 		try {
 			pending = redisTemplate.opsForStream().pending(
 				MailTaskStream.KEY,
-				Consumer.from(MailTaskStream.CONSUMER_GROUP, MailTaskStream.CONSUMER_NAME),
-				Range.unbounded(),
+				MailTaskStream.CONSUMER_GROUP,
+				cursor == null ? Range.unbounded() : Range.rightUnbounded(Range.Bound.exclusive(cursor)),
 				SWEEP_BATCH_SIZE);
 		} catch (RuntimeException e) {
 			log.warn("mail-tasks pending 조회 실패: cause={}", e.getClass().getSimpleName());
 			return;
 		}
 
+		cursor = pending.size() < SWEEP_BATCH_SIZE ? null : pending.get(pending.size() - 1).getId().getValue();
 		for (PendingMessage message : pending) {
 			if (message.getElapsedTimeSinceLastDelivery().compareTo(RETRY_IDLE) < 0) {
 				continue;
 			}
-			if (message.getTotalDeliveryCount() >= MAX_DELIVERY_COUNT) {
-				moveToDeadLetter(message.getId());
-			} else {
-				retry(message.getId());
+			try {
+				if (message.getTotalDeliveryCount() >= MAX_DELIVERY_COUNT) moveToDeadLetter(message.getId());
+				else retry(message.getId());
+			} catch (RuntimeException e) {
+				log.warn("작업 회수 실패: id={}, cause={}", message.getId(), e.getClass().getSimpleName());
 			}
 		}
 	}
@@ -67,15 +70,14 @@ public class MailTaskRetrySweeper {
 
 	private void moveToDeadLetter(RecordId id) {
 		for (MapRecord<String, String, String> record : claim(id)) {
-			redisTemplate.opsForStream().add(StreamRecords.newRecord().ofMap(record.getValue()).withStreamKey(MailTaskStream.DLQ_KEY));
-			redisTemplate.opsForStream().acknowledge(MailTaskStream.CONSUMER_GROUP, record);
-			log.error("메일 작업 최대 재시도 초과, DLQ로 이동: id={}, to={}", record.getId(), record.getValue().get("to"));
+			deliveries.deadLetter(record, "RETRY_EXHAUSTED");
+			log.error("작업 최대 재시도 초과, DLQ로 이동: id={}", record.getId());
 		}
 	}
 
 	private List<MapRecord<String, String, String>> claim(RecordId id) {
 		return redisTemplate.<String, String>opsForStream().claim(MailTaskStream.KEY, MailTaskStream.CONSUMER_GROUP,
-			MailTaskStream.CONSUMER_NAME, XClaimOptions.minIdle(RETRY_IDLE).ids(id));
+			identity.name(), XClaimOptions.minIdle(RETRY_IDLE).ids(id));
 	}
 
 }

@@ -2,6 +2,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mozip-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: mozip-worker
 spec:
@@ -16,16 +18,43 @@ spec:
     spec:
       imagePullSecrets:
         - name: ghcr-secret
-      nodeSelector:
-        kubernetes.io/hostname: k8s-worker
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: mozip-worker
+      terminationGracePeriodSeconds: 45
 
       containers:
         - name: mozip-worker
           image: ghcr.io/mozip-project/mozip-worker:initial
+          ports:
+            - name: metrics
+              containerPort: 9090
+          startupProbe:
+            httpGet: {path: /actuator/health/liveness, port: metrics}
+            failureThreshold: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: metrics}
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: metrics}
 
           env:
             - name: TZ
               value: Asia/Seoul
+            - name: SERVER_PORT
+              value: "-1"
+            - name: SPRING_MAIN_WEB_APPLICATION_TYPE
+              value: servlet
+            - name: MANAGEMENT_SERVER_PORT
+              value: "9090"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: health,prometheus
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
             # Secret에 같은 키가 남아 있어도 저장소의 공급자 설정을 우선한다
             - name: MAIL_PROVIDER
               valueFrom:

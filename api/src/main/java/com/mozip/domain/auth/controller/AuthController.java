@@ -18,12 +18,14 @@ import com.mozip.domain.auth.exception.TokenErrorCode;
 import com.mozip.domain.auth.service.AuthService;
 import com.mozip.domain.auth.service.AuthTokens;
 import com.mozip.domain.auth.service.LoginResult;
+import com.mozip.domain.auth.service.LoginAttemptLimiter;
 import com.mozip.global.common.response.ApiResponse;
 import com.mozip.global.exception.BusinessException;
 import com.mozip.global.exception.ErrorCode;
 import com.mozip.global.security.cookie.AuthCookieManager;
 
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -34,6 +36,8 @@ public class AuthController implements AuthControllerApi {
 
 	private final AuthService authService;
 	private final AuthCookieManager authCookieManager;
+	private final LoginAttemptLimiter loginAttemptLimiter;
+	private final com.mozip.domain.auth.service.LoginClientAddress loginClientAddress;
 
 	@Override
 	@PostMapping("/signup")
@@ -45,7 +49,8 @@ public class AuthController implements AuthControllerApi {
 	@Override
 	@PostMapping("/login")
 	public ApiResponse<LoginResponse> login(@RequestBody @Valid LoginRequest request,
-		HttpServletResponse response) {
+		HttpServletResponse response, HttpServletRequest servletRequest) {
+		loginAttemptLimiter.check(loginClientAddress.resolve(servletRequest), request.phone());
 		LoginResult result = authService.login(request);
 		addTokenCookies(response, result.tokens());
 		return ApiResponse.ok(result.user());

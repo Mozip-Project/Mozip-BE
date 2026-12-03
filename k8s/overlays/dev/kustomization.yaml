@@ -23,10 +23,43 @@ patches:
     kind: Deployment
     name: mozip-worker
     version: v1
+
+replacements:
+- source:
+    fieldPath: spec.template.spec.containers.[name=mozip-api].image
+    kind: Deployment
+    name: mozip-api
+  targets:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=API_IMAGE].value
+    select:
+      kind: Job
+      name: mozip-deployment-verify
+- source:
+    fieldPath: spec.template.spec.containers.[name=mozip-worker].image
+    kind: Deployment
+    name: mozip-worker
+  targets:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=WORKER_IMAGE].value
+    select:
+      kind: Job
+      name: mozip-deployment-verify
+- source:
+    fieldPath: spec.rules.0.host
+    kind: Ingress
+    name: mozip-api-ingress
+  targets:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=INGRESS_HOST].value
+    select:
+      kind: Job
+      name: mozip-deployment-verify
+
 images:
 - name: ghcr.io/mozip-project/mozip-api
   newName: ghcr.io/mozip-project/mozip-api
-  newTag: 03876bcf4cd92818de69a2465257f0372c7bca2f
+  newTag: e8ebfa5189d8a678427e2eaaec42cc980292c1f8
 - name: ghcr.io/mozip-project/mozip-worker
   newName: ghcr.io/mozip-project/mozip-worker
-  newTag: 03876bcf4cd92818de69a2465257f0372c7bca2f
+  newTag: e8ebfa5189d8a678427e2eaaec42cc980292c1f8

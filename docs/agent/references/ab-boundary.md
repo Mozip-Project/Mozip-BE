@@ -36,12 +36,15 @@
 | 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
 | `OrganizationReviewNotifier.notifyApproved(organizationId)`, `notifyRejected(organizationId, rejectReason)` | A | B (단체 심사 결과가 커밋된 뒤 대표자에게 알림, #70) | 임시 구현 `TemporaryOrganizationReviewNotifier` (#70). 로그만 남김. A가 알림 기능(#48)을 만들면 실제 구현으로 교체 |
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
-| `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
+| `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송에서는 더 안 씀, #200부터 `publishMessageDelivery` 사용) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
+| `MailTaskPublisher.publishMessageDelivery(deliveryId, to, subject, body)` | A | B (`DefaultMessageMailQueue`가 결과 안내/공지 메일 적재, #200) | 구현됨 (#200). `MailTaskStream`에 `type=MESSAGE_DELIVERY`, `deliveryId` 필드를 같이 올림. worker가 보내기 전 그 전달 건이 PENDING인지 확인(중복 발송 방지)하고, 보낸 뒤 `MessageDelivery`/`Message` 상태를 바꿈. 재시도·DLQ 규칙은 `publishSendMail`과 같음 |
 | `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
 | `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 임시 구현 `TemporaryMessageNotifier` (#105). 로그만 남김. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함). `notifyResult`와 같이 `NotificationService`를 부르는 구현으로 교체할 차례 |
-| `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`에서 메일 작업 적재, #95) | 임시 구현 `TemporaryMessageMailQueue` (#95). 로그만 남김. B가 결과 안내 worker를 만들 때 실제 구현으로 교체. 그때까지 메시지는 SENDING, 전달 내역은 PENDING에서 안 바뀜 |
+| `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`/`sendNotice`에서 메일 작업 적재, #95) | 구현됨 `DefaultMessageMailQueue` (#200, 결정 005). `TemporaryMessageMailQueue`(로그만 남김)를 교체함. {이름}/{포지션} 치환에 쓸 값(`Application.profileSnapshot`의 `name`, `Position.name`)은 발송 시작 트랜잭션이 열려 있을 때 미리 읽어 두고, 실제 Redis 적재(`publishMessageDelivery`)는 `TransactionSynchronizationManager`로 커밋 뒤로 미룸. 커밋 뒤 적재가 실패하면 그 전달 건은 PENDING에 남고 자동 재시도는 없음(로그만 남김) |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
+| `InterviewApplicantRepository.findAllWithInterviewByApplicationIn(applications)` | B | A (`Application.interview` 배치 조회, #184) | 구현됨 (#184) |
+| `MessageRepository.findAllById(messageIds)` | B | A (`Notification.message` 배치 조회, #184) | 구현됨 (#184). `Message.deliveries`는 받는 사람 이메일이 담겨 있어 그 공고 단체 운영진이 아니면 빈 배열(`MessageGraphqlController`에서 `OrganizationAccessChecker.operatorOrganizationIds`로 확인) |
 | `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#109). `postings.final_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
@@ -66,6 +69,13 @@
 - `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴
   (결정 009)으로 이어서 연결해야 함
+
+- #184(`Notification.message`)에서 발견, A·B 둘 다 확인 필요: `Notification.message`로 지원자 본인도 `Message`에 닿을 수 있게
+  되면서, `Message.sender: User!`도 같이 열림. `deliveries`는 운영진이 아니면 빈 배열로 막았지만(위 행), `sender`는 그대로라
+  지원자가 `message.sender.phone`/`contactEmail` 등으로 그 메시지를 보낸 운영진의 연락처를 볼 수 있음. `sender`가
+  `User!`(non-null)라 운영진이 아닐 때 null을 주면 GraphQL이 부모 `Message`째로 null 처리해 버려(subject/body도 같이
+  사라짐) 단순히 가릴 수 없음. 고치려면 `sender`를 nullable로 바꾸거나 이름만 주는 별도 타입을 만들어야 해서 스키마
+  변경이 필요함 — 이번 PR에는 넣지 않고 이슈로만 남김
 
 - #168(같은 공고의 여러 포지션 지원)에서 정한 것. B 확인 필요
   - `applications`의 `unique(posting_id, user_id)`를 없애고, 포지션별 모집은 `(posting_id, position_id, user_id)`,
@@ -140,6 +150,17 @@
   - 단체 메일 인증(#161)이 이 인터페이스를 `namespace="organization"`으로 재사용함
     (`OrganizationEmailVerificationCodeRepository`). 메일은 A의 `MailTaskPublisher.publishSendMail`(Stream, 재시도 있음)로 보냄.
     학교 인증처럼 발송 상태를 따로 추적하지는 않음
+- #200(결과 안내/공지 메일 실제 발송)에서 정한 것. A 확인 필요
+  - B 소유 코드에 추가한 것: `MessageDelivery.markSuccess`/`markFailed`, `MessageRepository.markSentIfNoPendingDeliveries`(조건부 UPDATE,
+    `@Transactional`을 메서드에 직접 붙임 — worker는 서비스 계층의 트랜잭션 경계가 없어서 호출하는 쪽에 열린 트랜잭션을 기대할 수 없음)
+  - worker `MailTaskProcessor`가 `type=MESSAGE_DELIVERY`인 작업을 처리할 때 `MessageDeliveryRepository`/`MessageRepository`(둘 다 common, A 소유 모듈 경계 안)를
+    직접 쓴다. 보내기 전 전달 건이 PENDING인지 확인(중복 발송 방지), 보낸 뒤 SUCCESS로 바꾸고 그 메시지의 PENDING이 0건이면 SENT로 바꿈.
+    `MailTaskRetrySweeper.moveToDeadLetter`도 같은 식으로 MESSAGE_DELIVERY면 FAILED(`failReason`)로 남기고 SENT 전환을 시도함
+  - A 소유 `SesMailSender`에 초당 발송 속도 제한을 추가함(`SesProperties.maxSendsPerSecond`, 기본 10, `aws.ses.max-sends-per-second`).
+    지원자 수백 명에게 한 번에 보내는 공지/결과 안내가 SES 계정의 초당 한도를 넘지 않게 호출 사이에 최소 간격을 둠.
+    worker가 스트림을 한 건씩 순서대로 처리하므로 이 지연이 곧 전체 발송 속도가 됨(워커 인스턴스가 여러 개로 늘면 재검토 필요)
+  - `{이름}`/`{포지션}`만 치환 대상. 면접 일시·장소(`{면접 일시}`, `{면접 장소}`)는 범위 밖(이 이슈에서는 안 바꿈)
+  - 발송 결과 조회(`messageDeliveries`)와 재발송은 범위 밖(#110에 남김)
 - #91(서류 평가 취합, 결과 확정)에서 정한 것. A 확인 필요
   - A 소유 코드에 추가한 것: `Application.decideDocResult`, `Posting.isDocResultConfirmed`,
     `PostingRepository.confirmDocResult`, `findByIdWithOrganizationForUpdate`, `findByIdForShare`

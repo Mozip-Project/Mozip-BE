@@ -1,6 +1,6 @@
 name: Release Prod
 
-# Success means images and Git manifests were published. ArgoCD rollout is checked separately.
+# Publication is followed by the in-cluster ArgoCD Sync verification Job.
 
 on:
   push:
@@ -15,11 +15,16 @@ permissions:
   contents: write
   packages: write
 
+concurrency:
+  group: release-prod
+  cancel-in-progress: false
+
 jobs:
   # JAR 빌드, Docker 이미지 빌드 및 Push
   release:
     name: Build and Publish Prod Images
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       api: ${{ steps.images.outputs.api }}
       worker: ${{ steps.images.outputs.worker }}
@@ -56,7 +61,7 @@ jobs:
 
       # 5. API/Worker jar 빌드 (api, worker Dockerfile이 build/libs/app.jar를 COPY함)
       - name: Build
-        run: ./gradlew :api:bootJar :worker:bootJar
+        run: ./gradlew build
 
       # 6. Docker Buildx 설정
       - name: Set up Docker Buildx
@@ -185,6 +190,16 @@ jobs:
           git rebase origin/develop
           git push origin HEAD:develop
 
+      - name: Verify public HTTPS routes
+        run: |
+          python3 -B - <<'PY'
+          import sys
+          sys.path.insert(0, "k8s/base/verification")
+          from verify import smoke
+          smoke("https://api.mo-zip.com", require_auth=True)
+          print("PASS: external HTTPS, GraphQL and anonymous denial; complete rollout is verified by ArgoCD Sync")
+          PY
+
       - name: Report publication scope
         env:
           IMAGE_TAG: ${{ github.sha }}
@@ -192,7 +207,8 @@ jobs:
           {
             echo '### 운영 이미지와 매니페스트 게시 완료'
             echo "이미지 태그: \`${IMAGE_TAG}\`"
-            echo '이 워크플로는 클러스터에 접속하지 않으며 실제 운영 배포 성공을 검증하지 않습니다.'
+            echo '게시 다음 단계인 ArgoCD Sync는 mozip-deployment-verify Job의 rollout/HTTPS/GraphQL 검증을 통과해야 완료됩니다.'
+            echo '이 GitHub 작업의 성공은 게시 성공이며, 배포 완료는 ArgoCD Sync 결과와 hook 로그로 판정합니다.'
             echo '운영 클러스터에서 최신 develop 체크아웃 후 실행:'
             echo '```bash'
             echo 'python3 -B k8s/argocd/recover.py --context <운영-context>'

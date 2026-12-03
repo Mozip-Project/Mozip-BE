@@ -23,11 +23,12 @@ import com.mozip.worker.mail.MailSender;
 
 class MailTaskProcessorTest {
 
-	private final MailSender mailSender = mock(MailSender.class);
+	private final WorkerTaskDispatcher dispatcher = mock(WorkerTaskDispatcher.class);
+	private final TaskDeliveryStore deliveries = mock(TaskDeliveryStore.class);
 	private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
 	@SuppressWarnings("unchecked")
 	private final StreamOperations<String, String, String> streamOperations = mock(StreamOperations.class);
-	private final MailTaskProcessor processor = new MailTaskProcessor(mailSender, redisTemplate);
+	private final MailTaskProcessor processor = new MailTaskProcessor(dispatcher, deliveries, mock(MessageDeliveryHandler.class));
 
 	private final MapRecord<String, String, String> record = MapRecord.create(MailTaskStream.KEY,
 		Map.of("to", "a@b.com", "subject", "제목", "body", "본문"));
@@ -35,24 +36,25 @@ class MailTaskProcessorTest {
 	@Test
 	@DisplayName("발송에 성공하면 ACK하고 true를 반환한다")
 	void acknowledgesAndReturnsTrueOnSuccess() {
-		when(redisTemplate.<String, String>opsForStream()).thenReturn(streamOperations);
+		when(deliveries.acquire(record)).thenReturn(1L);
 
 		boolean result = processor.process(record);
 
 		assertThat(result).isTrue();
-		verify(mailSender).send("a@b.com", "제목", "본문");
-		verify(streamOperations).acknowledge(eq(MailTaskStream.CONSUMER_GROUP), eq(record));
+		verify(dispatcher).send(record.getValue());
+		verify(deliveries).complete(record);
 	}
 
 	@Test
 	@DisplayName("발송에 실패하면 ACK하지 않고 false를 반환한다")
 	void doesNotAcknowledgeAndReturnsFalseOnFailure() {
-		doThrow(new RuntimeException("SES 실패")).when(mailSender).send(anyString(), anyString(), anyString());
+		when(deliveries.acquire(record)).thenReturn(1L);
+		doThrow(new RuntimeException("SES 실패")).when(dispatcher).send(any());
 
 		boolean result = processor.process(record);
 
 		assertThat(result).isFalse();
-		verify(streamOperations, never()).acknowledge(any(), any(MapRecord.class));
+		verify(deliveries, never()).complete(any());
 	}
 
 }
