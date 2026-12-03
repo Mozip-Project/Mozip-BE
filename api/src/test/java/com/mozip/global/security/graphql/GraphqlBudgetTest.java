@@ -53,4 +53,12 @@ class GraphqlBudgetTest {
 		assertThat(graph(10, 10, 50).execute(input).getErrors()).anySatisfy(error ->
 			assertThat(error.getExtensions()).containsEntry("reason", "QUERY_LIMIT_COMPLEXITY"));
 	}
+
+	@Test @DisplayName("introspection 쿼리는 깊이와 복잡도가 좁아도 거부하지 않는다 (GraphiQL 스키마 조회)")
+	void introspection() {
+		var result = graph(1, 1, 1).execute("""
+			{ __schema { types { name fields { name type { name ofType { name ofType { name } } } } } } }
+			""");
+		assertThat(result.getErrors()).isEmpty();
+	}
 }
