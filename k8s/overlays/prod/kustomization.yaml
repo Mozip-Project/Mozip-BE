@@ -12,10 +12,10 @@ resources:
 images:
 - name: ghcr.io/mozip-project/mozip-api
   newName: ghcr.io/mozip-project/mozip-api
-  newTag: 246bb3139879daa7f4d0f1bdf308b667708611a9
+  newTag: 39c8eafc10d598e64409c6feee880676400554e9
 - name: ghcr.io/mozip-project/mozip-worker
   newName: ghcr.io/mozip-project/mozip-worker
-  newTag: 246bb3139879daa7f4d0f1bdf308b667708611a9
+  newTag: 39c8eafc10d598e64409c6feee880676400554e9
 
 
 patches:
@@ -34,32 +34,32 @@ patches:
 
 replacements:
 - source:
+    fieldPath: spec.template.spec.containers.[name=mozip-api].image
     kind: Deployment
     name: mozip-api
-    fieldPath: spec.template.spec.containers.[name=mozip-api].image
   targets:
-  - select:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=API_IMAGE].value
+    select:
       kind: Job
       name: mozip-deployment-verify
-    fieldPaths:
-    - spec.template.spec.containers.[name=verify].env.[name=API_IMAGE].value
 - source:
+    fieldPath: spec.template.spec.containers.[name=mozip-worker].image
     kind: Deployment
     name: mozip-worker
-    fieldPath: spec.template.spec.containers.[name=mozip-worker].image
   targets:
-  - select:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=WORKER_IMAGE].value
+    select:
       kind: Job
       name: mozip-deployment-verify
-    fieldPaths:
-    - spec.template.spec.containers.[name=verify].env.[name=WORKER_IMAGE].value
 - source:
+    fieldPath: spec.rules.0.host
     kind: Ingress
     name: mozip-api-ingress
-    fieldPath: spec.rules.0.host
   targets:
-  - select:
+  - fieldPaths:
+    - spec.template.spec.containers.[name=verify].env.[name=INGRESS_HOST].value
+    select:
       kind: Job
       name: mozip-deployment-verify
-    fieldPaths:
-    - spec.template.spec.containers.[name=verify].env.[name=INGRESS_HOST].value
