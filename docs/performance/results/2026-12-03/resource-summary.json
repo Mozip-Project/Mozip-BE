@@ -1,0 +1,83 @@
+[
+  {
+    "run": "evaluation-10vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.07844279547975223,
+    "max_heap_mib": 204.63985443115234,
+    "max_db_active": 10.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "evaluation-1vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.050280818102553845,
+    "max_heap_mib": 162.3985595703125,
+    "max_db_active": 1.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "evaluation-30vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.16087359169564422,
+    "max_heap_mib": 292.2804183959961,
+    "max_db_active": 10.0,
+    "max_db_pending": 20.0
+  },
+  {
+    "run": "save-10vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.05407639955259465,
+    "max_heap_mib": 201.48492431640625,
+    "max_db_active": 10.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "save-1vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.047058266031916304,
+    "max_heap_mib": 195.45911407470703,
+    "max_db_active": 1.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "save-30vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.09682835412385848,
+    "max_heap_mib": 199.56565856933594,
+    "max_db_active": 7.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "search-10vu",
+    "samples": 15,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.10804785848918984,
+    "max_heap_mib": 172.32156372070312,
+    "max_db_active": 1.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "search-1vu",
+    "samples": 14,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.11862112526466745,
+    "max_heap_mib": 202.39669799804688,
+    "max_db_active": 1.0,
+    "max_db_pending": 0.0
+  },
+  {
+    "run": "search-30vu",
+    "samples": 14,
+    "sample_errors": 0,
+    "max_process_cpu_ratio": 0.11514277384881194,
+    "max_heap_mib": 198.74796295166016,
+    "max_db_active": 10.0,
+    "max_db_pending": 9.0
+  }
+]

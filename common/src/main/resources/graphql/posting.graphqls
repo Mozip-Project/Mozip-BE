@@ -172,6 +172,7 @@ enum FileType {
     IMAGE
     PPT
     MP4
+    ZIP
 }
 
 "면접 질문"

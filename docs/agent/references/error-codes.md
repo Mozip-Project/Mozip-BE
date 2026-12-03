@@ -14,6 +14,7 @@
 | `COMMON_405` | 405 | `METHOD_NOT_ALLOWED` | |
 | `COMMON_413` | 413 | `CONTENT_TOO_LARGE` | |
 | `COMMON_415` | 415 | `UNSUPPORTED_MEDIA_TYPE` | |
+| `COMMON_429` | 429 | `TOO_MANY_REQUESTS` | 로그인 IP/계정 시도 제한, `Retry-After` 초 단위 |
 | `COMMON_500` | 500 | `INTERNAL_SERVER_ERROR` | 처리되지 않은 예외 |
 
 ## 인증 (`AuthErrorCode`, `TokenErrorCode`)

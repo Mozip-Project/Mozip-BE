@@ -1,8 +1,10 @@
 package com.mozip.domain.application.controller;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -11,13 +13,15 @@ import org.springframework.graphql.data.method.annotation.BatchMapping;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.graphql.data.method.annotation.SchemaMapping;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 
 import com.mozip.domain.application.dto.ApplicationInput;
+import com.mozip.domain.application.dto.MyApplicationTab;
+import com.mozip.domain.application.dto.MyApplications;
 import com.mozip.domain.application.entity.Answer;
 import com.mozip.domain.application.entity.Application;
-import com.mozip.domain.application.entity.ApplicationStatus;
 import com.mozip.domain.application.entity.Attachment;
 import com.mozip.domain.application.entity.DocResult;
 import com.mozip.domain.application.entity.FinalResult;
@@ -26,6 +30,10 @@ import com.mozip.domain.application.repository.AnswerRepository;
 import com.mozip.domain.application.repository.AttachmentRepository;
 import com.mozip.domain.application.service.ApplicationService;
 import com.mozip.domain.file.service.FileService;
+import com.mozip.domain.interview.entity.Interview;
+import com.mozip.domain.interview.entity.InterviewApplicant;
+import com.mozip.domain.interview.repository.InterviewApplicantRepository;
+import com.mozip.domain.organization.service.OrganizationAccessChecker;
 import com.mozip.domain.posting.entity.Position;
 import com.mozip.domain.posting.entity.Posting;
 import com.mozip.domain.posting.entity.PostingStatus;
@@ -52,6 +60,8 @@ public class ApplicationGraphqlController {
 	private final UserRepository userRepository;
 	private final AnswerRepository answerRepository;
 	private final AttachmentRepository attachmentRepository;
+	private final InterviewApplicantRepository interviewApplicantRepository;
+	private final OrganizationAccessChecker organizationAccessChecker;
 	private final ObjectMapper objectMapper;
 	private final FileService fileService;
 
@@ -72,9 +82,8 @@ public class ApplicationGraphqlController {
 	}
 
 	@QueryMapping
-	public List<Application> myApplications(@Argument ApplicationStatus status,
-		@AuthenticationPrincipal AuthUser authUser) {
-		return applicationService.findMyApplications(authUser.userId(), status);
+	public MyApplications myApplications(@Argument MyApplicationTab tab, @AuthenticationPrincipal AuthUser authUser) {
+		return applicationService.findMyApplications(authUser.userId(), tab);
 	}
 
 	@BatchMapping(typeName = "Application", field = "posting")
@@ -116,6 +125,43 @@ public class ApplicationGraphqlController {
 		}));
 	}
 
+	// 배정된 면접. 지원자 본인은 조건(발표 후/합격/타임테이블 확정)을 만족할 때만, 그 공고 단체 운영진은 배정돼 있으면 항상
+	@BatchMapping(typeName = "Application", field = "interview")
+	public Map<Application, Interview> interview(List<Application> applications, Principal principal) {
+		Long userId = userId(principal);
+		Map<Long, Posting> postingById = postingsByPostingId(applications);
+		Map<Long, Interview> interviewByApplicationId = interviewApplicantRepository
+			.findAllWithInterviewByApplicationIn(applications).stream()
+			.collect(Collectors.toMap(ia -> ia.getApplication().getId(), InterviewApplicant::getInterview));
+		Set<Long> operatorOrganizationIds = organizationAccessChecker.operatorOrganizationIds(userId,
+			postingById.values().stream().map(Posting::getOrganization).distinct().toList());
+
+		Map<Application, Interview> result = new HashMap<>();
+		for (Application application : applications) {
+			Interview interview = interviewByApplicationId.get(application.getId());
+			if (interview == null) {
+				continue;
+			}
+			Posting posting = postingById.get(application.getPosting().getId());
+			boolean isOperator = operatorOrganizationIds.contains(posting.getOrganization().getId());
+			boolean visible = isOperator || (application.isOwnedBy(userId)
+				&& applicationService.isInterviewVisibleToOwner(application, posting));
+			if (visible) {
+				result.put(application, interview);
+			}
+		}
+		return result;
+	}
+
+	// 로그인 회원 id, 비로그인이면 null
+	private static Long userId(Principal principal) {
+		if (principal instanceof Authentication authentication
+			&& authentication.getPrincipal() instanceof AuthUser authUser) {
+			return authUser.userId();
+		}
+		return null;
+	}
+
 	// JSON 문자열로 저장해 둔 걸 JSON 스칼라로 보낼 수 있게 파싱. 제출 전(null)이면 그대로 null
 	@SchemaMapping(typeName = "Application", field = "profileSnapshot")
 	public Map<String, Object> profileSnapshot(Application application) {
@@ -141,7 +187,8 @@ public class ApplicationGraphqlController {
 	@BatchMapping(typeName = "Attachment", field = "url")
 	public Map<Attachment, String> attachmentUrl(List<Attachment> attachments) {
 		return attachments.stream().collect(HashMap::new, (map, attachment) -> map.put(attachment,
-			attachment.getType() == AttachmentType.FILE ? fileService.presignGet(attachment.getUrl())
+			attachment.getType() == AttachmentType.FILE
+				? fileService.presignGet(attachment.getUrl(), attachment.getFileName())
 				: attachment.getUrl()), Map::putAll);
 	}
 
@@ -163,9 +210,14 @@ public class ApplicationGraphqlController {
 	}
 
 	private Map<Long, PostingStatus> postingStatusByPostingId(List<Application> applications) {
+		return postingsByPostingId(applications).entrySet().stream()
+			.collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().getStatus()));
+	}
+
+	private Map<Long, Posting> postingsByPostingId(List<Application> applications) {
 		List<Long> postingIds = applications.stream().map(a -> a.getPosting().getId()).distinct().toList();
 		return postingRepository.findAllById(postingIds).stream()
-			.collect(Collectors.toMap(Posting::getId, Posting::getStatus));
+			.collect(Collectors.toMap(Posting::getId, Function.identity()));
 	}
 
 	// 자식의 부모 참조는 프록시일 수 있어 id로 묶어서, 결과 Map의 키는 GraphQL이 넘긴 부모 객체 그대로 사용
