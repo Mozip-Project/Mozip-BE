@@ -6,3 +6,10 @@ resources:
 - api/service.yaml
 - api/disruption-budget.yaml
 - worker/deployment.yaml
+- verification/job.yaml
+
+configMapGenerator:
+- name: mozip-deployment-checks
+  files:
+  - verification/verify.py
+  - verification/rollout.py

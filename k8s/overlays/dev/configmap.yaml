@@ -5,6 +5,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-2"
 data:
+  WORKER_LEGACY_PUBSUB_ENABLED: "false"
   SPRING_PROFILES_ACTIVE: "dev"
   REDIS_HOST: "10.0.2.10"
   REDIS_PORT: "6380"

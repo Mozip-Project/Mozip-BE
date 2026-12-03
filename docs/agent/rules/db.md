@@ -9,6 +9,7 @@
 - 테스트는 이 폴더의 SQL로 DB를 만들고 `ddl-auto: validate`로 엔티티와 대조한다. 테이블이나 컬럼이 없거나 타입이 다르면 컨텍스트 로딩에서 실패한다
 - validate는 varchar 길이, nullable, check 제약을 비교하지 않는다. 이 셋은 리뷰에서 엔티티 어노테이션과 직접 맞춰 본다
 - 운영과 개발 서버에는 자동 적용하지 않는다. 배포 전에 파일 이름 순으로 직접 실행한다
+- `tools/ddl/manage.py status`로 누락과 체크섬을 확인하고 `apply --file`로 한 파일씩 수동 적용한다. 기존 DB의 최초 이력 등록은 스키마 비교를 통과해야 한다. CI는 기준 커밋의 DB에 새 DDL을 적용한 결과와 신규 생성 결과를 비교한다 (결정 004)
 - 이미 돌고 있는 DB에는 `000_baseline.sql`을 건너뛰고 그 뒤 파일부터 실행한다
 - dev는 `ddl-auto: update`라 배포가 먼저 되면 Hibernate가 컬럼을 먼저 만든다. 그래서 컬럼과 인덱스는 `if not exists`로 쓰고, 제약을 지울 때는 Hibernate가 붙인 이름일 수 있어 실제 이름을 확인한다
 

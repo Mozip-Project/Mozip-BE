@@ -168,3 +168,13 @@ jobs:
           git fetch origin develop
           git rebase origin/develop
           git push origin HEAD:develop
+
+      - name: Verify public HTTPS routes
+        run: |
+          python3 -B - <<'PY'
+          import sys
+          sys.path.insert(0, "k8s/base/verification")
+          from verify import smoke
+          smoke("https://api-dev.mo-zip.com", require_auth=False)
+          print("PASS: external HTTPS and GraphQL; complete rollout is verified by ArgoCD Sync")
+          PY

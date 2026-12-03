@@ -35,7 +35,7 @@
 ## 사용처
 
 - 테스트: `TestcontainersConfiguration`이 이 폴더를 PostgreSQL 컨테이너의 `/docker-entrypoint-initdb.d/`에 복사한다. 컨테이너가 처음 뜰 때 파일 이름 순으로 실행되고, 그 위에서 `ddl-auto: validate`가 엔티티와 테이블을 대조한다
-- 운영과 개발 서버: 자동 적용하지 않는다. 배포 전에 아직 적용 안 한 파일을 이름 순으로 직접 실행한다. 어디까지 적용했는지는 배포 체크리스트에 적는다
+- 운영과 개발 서버: 자동 적용하지 않는다. 아래 도구로 적용 이력과 체크섬을 확인하고 파일 하나씩 수동 실행한다. 배포 체크리스트에도 적용 결과를 적는다
 
 ## 이미 돌고 있는 DB에는 어떻게 적용하나?
 
@@ -46,3 +46,23 @@
 - 적용 전에 `\d members`처럼 대상 테이블을 보고, 파일이 가정한 제약 이름과 실제 이름이 같은지 확인함
   - Hibernate가 만든 제약은 이름이 `UK...` 해시라 SQL의 `drop constraint 이름`이 맞지 않을 수 있음
 - 새 DB(테스트 컨테이너, 새 환경)는 000부터 전부 실행함
+
+## 적용 이력과 업그레이드 검증 (#215)
+
+```shell
+python -m pip install -r tools/ddl/requirements.txt
+python tools/ddl/verify_upgrade.py --base-ref <현재 DB에 적용된 마지막 버전 커밋>
+# 접속은 PGSERVICE/PGPASSFILE 또는 MOZIP_DDL_DSN 환경변수로 설정한다. 값을 출력하지 않는다.
+python tools/ddl/manage.py status
+python tools/ddl/manage.py baseline --snapshot build/ddl-upgrade.json
+python tools/ddl/manage.py apply --file 212_postings_title_trigram.sql
+python tools/ddl/manage.py status
+```
+
+`verify_upgrade.py`는 외부 포트를 열지 않는 일회용 PostgreSQL을 띄워 기준 커밋 DB→새 DDL과 신규 생성 DB의 컬럼/nullable/길이/default/제약/인덱스를 비교한다. 기존 DDL 변경·삭제와 과거 번호의 새 파일은 실패한다. SQL 적용 실패도 즉시 실패한다.
+
+`status`는 읽기만 수행하며, 미적용 파일이 있으면 종료 코드 1, 체크섬 불일치/순서 누락이면 2를 반환한다. `baseline`은 이력이 없는 기존 DB의 실제 스키마가 검증 보고서의 기준 스키마와 정확히 같을 때만 이력을 등록한다. **기존 DB에 000을 다시 실행하는 명령이 아니다.** Hibernate가 임의로 만든 제약 이름 등으로 다르면 실제 차이를 조사하고 새 DDL로 맞춘다.
+
+`apply --file`은 다음 미적용 파일 하나만 허용한다. advisory lock과 트랜잭션으로 SQL 실행과 `mozip_ddl_history` 기록을 함께 처리한다. lock timeout 5초, statement timeout 5분이며 실패하면 이력도 rollback한다. 동시에 실행할 수 없는 DDL(`CREATE INDEX CONCURRENTLY` 등)은 이 도구의 트랜잭션 적용 대상이 아니다. 이 경우 별도 운영 절차와 이력 반영 방식을 먼저 설계한다.
+
+체크섬은 UTF-8 텍스트의 줄바꿈을 LF로 정규화하여 Windows/Linux에서 같게 계산한다. 운영 DB 접속 권한과 `CREATE EXTENSION pg_trgm` 가능 여부를 사전 확인한다. 이력 DB가 생겼다고 백업이나 SQL 리뷰가 대체되지는 않는다.
