@@ -55,6 +55,12 @@ datasources:
   datasources.yaml:
     apiVersion: 1
     datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://mozip-prometheus.monitoring.svc.cluster.local:9090
+        editable: false
       - name: Loki
         uid: loki
         type: loki
