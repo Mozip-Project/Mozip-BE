@@ -20,6 +20,7 @@ aws:
     region: ${AWS_REGION:ap-northeast-2}
     sender-address: ${MAIL_SENDER_ADDRESS:noreply@mo-zip.com}
     sender-name: ${MAIL_SENDER_NAME:모집}
+    max-sends-per-second: ${SES_MAX_SENDS_PER_SECOND:10}
 
 sms:
   # solapi면 SolapiSmsSender, 그 외(기본값)는 LoggingSmsSender. dev/prod만 solapi로 켬

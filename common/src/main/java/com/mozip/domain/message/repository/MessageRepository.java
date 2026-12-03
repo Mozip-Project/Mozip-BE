@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.domain.message.entity.Message;
 import com.mozip.domain.message.entity.MessageTarget;
@@ -39,5 +40,21 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
 		WHERE m.id = :id AND m.status = com.mozip.domain.message.entity.MessageStatus.DRAFT
 		""")
 	int startSending(@Param("id") Long id, @Param("sender") User sender, @Param("now") LocalDateTime now);
+
+	// 메일 전달 건을 처리한 worker가 호출. 호출하는 쪽에 열린 트랜잭션이 없어도(worker는 서비스 계층의
+	// @Transactional 경계가 없음) 동작해야 해서 @Transactional을 메서드에 직접 붙임. PENDING 전달이 하나도
+	// 안 남았을 때만 SENT로 바꿈. 조건부 UPDATE라 마지막 전달 건을 처리하는 worker가 여럿이어도(동시) 한 건만 1을 받음
+	@Transactional
+	@Modifying(flushAutomatically = true)
+	@Query("""
+		UPDATE Message m
+		SET m.status = com.mozip.domain.message.entity.MessageStatus.SENT, m.sentAt = :sentAt, m.updatedAt = :sentAt
+		WHERE m.id = :id AND m.status = com.mozip.domain.message.entity.MessageStatus.SENDING
+			AND NOT EXISTS (
+				SELECT 1 FROM MessageDelivery d
+				WHERE d.message = m AND d.status = com.mozip.domain.message.entity.MessageDeliveryStatus.PENDING
+			)
+		""")
+	int markSentIfNoPendingDeliveries(@Param("id") Long id, @Param("sentAt") LocalDateTime sentAt);
 
 }
