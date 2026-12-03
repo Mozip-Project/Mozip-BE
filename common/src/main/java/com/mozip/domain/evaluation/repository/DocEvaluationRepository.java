@@ -17,26 +17,29 @@ public interface DocEvaluationRepository extends JpaRepository<DocEvaluation, Lo
 
 	Optional<DocEvaluation> findByApplicationIdAndMemberId(Long applicationId, Long memberId);
 
-	// 한 지원서에 이 회원이 쓴 평가. 회원은 단체마다 Member가 하나라 많아야 한 건
-	@Query("select e from DocEvaluation e where e.application.id = :applicationId and e.member.user.id = :userId")
+	// 탈퇴 전 평가를 보존하되 내 평가는 현재 소속에서 작성한 한 건만 조회
+	@Query("select e from DocEvaluation e where e.application.id = :applicationId and e.member.user.id = :userId "
+		+ "and e.member.leftAt is null")
 	Optional<DocEvaluation> findByApplicationIdAndUserId(@Param("applicationId") Long applicationId,
 		@Param("userId") Long userId);
 
 	// 한 공고에서 이 회원이 쓴 평가 전부. 목록의 내 평가 상태를 지원서마다 따로 조회하지 않으려고 한 번에 가져옴
-	@Query("select e from DocEvaluation e where e.application.posting.id = :postingId and e.member.user.id = :userId")
+	@Query("select e from DocEvaluation e where e.application.posting.id = :postingId and e.member.user.id = :userId "
+		+ "and e.member.leftAt is null")
 	List<DocEvaluation> findAllByPostingIdAndUserId(@Param("postingId") Long postingId, @Param("userId") Long userId);
 
 	// 평가가 없거나 DRAFT인 제출 지원서만 세어 저장 응답에 사용
 	@Query("select count(a) from Application a where a.posting.id = :postingId and a.status = 'SUBMITTED' "
 		+ "and not exists (select e.id from DocEvaluation e where e.application = a "
-		+ "and e.member.user.id = :userId and e.status = 'SAVED')")
+		+ "and e.member.user.id = :userId and e.member.leftAt is null and e.status = 'SAVED')")
 	long countUnevaluatedApplications(@Param("postingId") Long postingId, @Param("userId") Long userId);
 
 	// 현재 지원서를 제외하고 제출 시각, id 내림차순으로 한 건만 읽도록 호출자가 크기를 제한
 	@Query("select a.id from Application a where a.posting.id = :postingId and a.status = 'SUBMITTED' "
 		+ "and a.id <> :currentApplicationId "
 		+ "and not exists (select e.id from DocEvaluation e where e.application = a "
-		+ "and e.member.user.id = :userId and e.status = 'SAVED') order by a.submittedAt desc, a.id desc")
+		+ "and e.member.user.id = :userId and e.member.leftAt is null and e.status = 'SAVED') "
+		+ "order by a.submittedAt desc, a.id desc")
 	List<Long> findNextUnevaluatedApplicationIds(@Param("postingId") Long postingId, @Param("userId") Long userId,
 		@Param("currentApplicationId") Long currentApplicationId, Pageable pageable);
 
