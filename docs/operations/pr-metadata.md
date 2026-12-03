@@ -2,6 +2,8 @@
 
 PR Metadata Request는 PR 생성, 재열기, 제목 변경, 새 커밋에서 권한 없이 실행된다. 완료 후 기본 브랜치의 PR Metadata가 GitHub API로 현재 PR을 다시 조회하고 라벨과 담당자를 반영한다. 권한이 있는 작업은 PR 코드, 아티팩트, 제목을 실행하지 않는다.
 
+PR Metadata는 `actions: read`, `pull-requests: write`, `issues: write`를 명시한다. PR 라벨과 담당자도 Issues API로 수정하지만 PR 쓰기 권한이 필요하다. `pull-requests: read`로 실행한 [실패 사례](https://github.com/Mozip-Project/Mozip-BE/actions/runs/47027038242)에서는 라벨 추가가 HTTP 403으로 거절됐다. 저장소 코드 쓰기 권한은 부여하지 않는다.
+
 2026년 12월 2일 적용된 공개 저장소의 `pull_request_target` 기본 제한으로 기존 워크플로가 작업 시작 전에 실패했다. Actions 정책을 완화하지 않고 이벤트를 분리했다.
 
 - 실패 사례: https://github.com/Mozip-Project/Mozip-BE/actions/runs/47006776810

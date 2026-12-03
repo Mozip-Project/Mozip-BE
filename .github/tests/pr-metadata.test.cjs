@@ -3,7 +3,7 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const workflow = readFileSync(join(__dirname, '../workflows/pr-metadata.yml'), 'utf8');
+const workflow = readFileSync(join(__dirname, '../workflows/pr-metadata.yml'), 'utf8').replace(/\r\n/g, '\n');
 const source = workflow.split('          script: |\n')[1].replace(/^ {12}/gm, '');
 const execute = new (Object.getPrototypeOf(async function () {}).constructor)('github', 'context', source);
 
@@ -118,6 +118,11 @@ test('manual recovery validates number and treats title as data', async () => {
 });
 
 test('privileged workflow never loads PR code or artifacts', () => {
+  const permissions = workflow.match(/^permissions:\n((?: {2}[^\n]+\n)+)/m)?.[1];
+  assert.ok(permissions, 'privileged workflow must declare explicit permissions');
+  assert.match(permissions, /^  pull-requests: write$/m,
+    'PR labels and assignees require write access to pull requests');
+  assert.doesNotMatch(permissions, /^  contents: write$/m);
   assert.doesNotMatch(workflow, /actions\/(?:checkout|download-artifact)|pull_request_target|\$\{\{[^}]*\.title/);
   const request = readFileSync(join(__dirname, '../workflows/pr-metadata-request.yml'), 'utf8');
   assert.match(request, /permissions: \{\}/);
