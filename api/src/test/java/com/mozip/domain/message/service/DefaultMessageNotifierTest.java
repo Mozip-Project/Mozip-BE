@@ -67,17 +67,17 @@ class DefaultMessageNotifierTest {
 	}
 
 	@Test
-	@DisplayName("notifyNotice는 NotificationType.POSTING_NOTICE로, 제목에 단체명이 들어간 문구로 보낸다")
-	void notifyNoticeUsesPostingNoticeTypeAndOrganizationNameInTitle() {
+	@DisplayName("notifyNotice는 NotificationType.POSTING_NOTICE로, 운영진이 입력한 제목 그대로 보낸다")
+	void notifyNoticeUsesPostingNoticeTypeAndMessageSubjectAsTitle() {
 		Message message = messageWithId(
-			Message.createNoticeSending(posting, sender, MessageTarget.ALL, "제목", "본문"), 3L);
+			Message.createNoticeSending(posting, sender, MessageTarget.ALL, "운영진이 쓴 제목", "본문"), 3L);
 		Application application = applicationWithId(Application.create(posting, null, applicant), 11L);
 
 		notifier.notifyNotice(message, List.of(application));
 
 		NotificationRequest request = captureSingleRequest();
 		assertThat(request.type()).isEqualTo(NotificationType.POSTING_NOTICE);
-		assertThat(request.title()).isEqualTo("테스트 단체 새로운 공지가 도착했어요");
+		assertThat(request.title()).isEqualTo("운영진이 쓴 제목");
 	}
 
 	@Test

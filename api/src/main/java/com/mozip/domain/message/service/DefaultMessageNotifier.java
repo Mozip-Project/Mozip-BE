@@ -34,8 +34,7 @@ public class DefaultMessageNotifier implements MessageNotifier {
 
 	@Override
 	public void notifyNotice(Message message, List<Application> applications) {
-		String title = message.getPosting().getOrganization().getName() + " 새로운 공지가 도착했어요";
-		notifyAll(message, applications, NotificationType.POSTING_NOTICE, title);
+		notifyAll(message, applications, NotificationType.POSTING_NOTICE, message.getSubject());
 	}
 
 	// applications는 지원서 단위(결과 안내는 포지션마다 따로, 공지는 지원자당 하나로 묶어서 넘어옴).
