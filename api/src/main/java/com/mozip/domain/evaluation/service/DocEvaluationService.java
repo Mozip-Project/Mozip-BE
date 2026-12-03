@@ -142,8 +142,6 @@ public class DocEvaluationService {
 		if (posting.getDocResultConfirmedAt() != null) {
 			throw new BusinessException(EvaluationErrorCode.RESULT_CONFIRMED).addContext("postingId", posting.getId());
 		}
-		List<DocScore> scores = validate(application, posting, input, submit);
-
 		// 자동 저장과 저장 버튼이 겹치면 둘 다 새 행을 만들려다 unique 제약에 걸리므로 운영진 행을 잠가 순서대로 처리
 		Member member = memberRepository.findForUpdateByOrganizationIdAndUserId(organizationId, userId)
 			.orElseThrow(() -> new BusinessException(CommonErrorCode.FORBIDDEN)
@@ -151,7 +149,13 @@ public class DocEvaluationService {
 				.addContext("organizationId", organizationId));
 		DocEvaluation evaluation = docEvaluationRepository
 			.findByApplicationIdAndMemberId(application.getId(), member.getId())
-			.orElseGet(() -> docEvaluationRepository.save(DocEvaluation.create(application, member)));
+			.orElse(null);
+		// 완료된 평가를 자동 저장해도 의견과 필수 점수가 빠진 SAVED 상태를 만들 수 없음
+		boolean requireComplete = submit || (evaluation != null && evaluation.isSaved());
+		List<DocScore> scores = validate(application, posting, input, requireComplete);
+		if (evaluation == null) {
+			evaluation = docEvaluationRepository.save(DocEvaluation.create(application, member));
+		}
 		if (submit) {
 			evaluation.submit(input.opinion(), scores, input.memo(), LocalDateTime.now());
 		} else {
