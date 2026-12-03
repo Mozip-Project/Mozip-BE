@@ -1,0 +1,31 @@
+{
+  "name": "@mozip/api-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.test.json",
+    "pretest": "npm run build",
+    "test": "node --import tsx --test test/*.test.ts",
+    "mcp": "node --env-file-if-exists=.env dist/server.js",
+    "discord": "node --env-file-if-exists=.env dist/discord.js",
+    "discord:setup": "node --env-file-if-exists=.env dist/setup-discord.js",
+    "discord:register": "node --env-file-if-exists=.env dist/register.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "discord.js": "14.28.1",
+    "graphql": "17.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
