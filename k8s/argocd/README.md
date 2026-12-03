@@ -37,7 +37,7 @@ python3 -B k8s/argocd/recover.py --context <운영-context>
 
 기대 이미지는 실행 중인 체크아웃에서 읽는다. 실행 도중 새 배포가 진행되면 불일치할 수 있으므로 최신 `develop`으로 갱신한 뒤 다시 점검한다. 다른 머신에서 실행할 때도 같은 최신 체크아웃을 사용한다. Secret 값은 조회하거나 출력하지 않는다.
 
-Ingress의 LoadBalancer 주소가 비어 있어 ArgoCD의 전체 health가 `Progressing`으로 남을 수 있으므로, 이 스크립트는 전체 health 대신 동기화 결과와 Deployment 상태를 검사한다. 외부 HTTPS 연결과 사용자 기능 검증은 아래 완료 기준에서 별도로 확인한다.
+이 스크립트는 동기화 결과와 Deployment 상태를 검사한다. HostPort Ingress의 주소 게시가 빠지면 Sync Job 성공 후에도 ArgoCD가 Ingress health를 기다릴 수 있다. [Traefik 적용 절차](../infra/traefik/README.md)에 따라 실제 진입 주소를 게시한다. 외부 HTTPS 연결과 사용자 기능 검증은 아래 완료 기준에서 별도로 확인한다.
 
 ## 초기 적용 누락 복구
 

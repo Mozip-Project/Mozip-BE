@@ -1,6 +1,13 @@
 deployment:
   kind: DaemonSet
 
+# 같은 노드에서 HostPort를 공유할 수 없으므로 기존 파드를 먼저 교체한다.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+
 nodeSelector:
   ingress-ready: "true"
 
@@ -8,6 +15,14 @@ service:
   enabled: true
   spec:
     type: ClusterIP
+
+providers:
+  kubernetesIngress:
+    publishedService:
+      enabled: false
+    ingressEndpoint:
+      # HostPort 진입 노드의 공인 IP. DNS/진입 노드 변경 시 함께 갱신한다.
+      ip: "1.201.111.3"
 
 ports:
   web:
