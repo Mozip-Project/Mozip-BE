@@ -332,7 +332,7 @@ class ApplicationGraphqlControllerTest {
 		Long questionId = questionRepository.findAllByPostingOrderBySortOrder(posting).get(0).getId();
 
 		String fileKey = "profile-image/2026/02/uuid.png";
-		when(fileService.presignGet(fileKey)).thenReturn("https://presigned.example/" + fileKey);
+		when(fileService.presignPublicGet(fileKey)).thenReturn("https://presigned.example/" + fileKey);
 		Application application = applicationService.saveDraft(applicant.getId(), posting.getId(),
 			new ApplicationInput(null, List.of(new AnswerInput(questionId, "답변", null)), null,
 				"컴퓨터공학과", Grade.SECOND, fileKey));

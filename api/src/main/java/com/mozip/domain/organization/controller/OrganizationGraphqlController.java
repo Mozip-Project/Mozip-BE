@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -204,20 +205,18 @@ public class OrganizationGraphqlController {
 		return inviteProperties.linkUrl(link.getToken());
 	}
 
-	// logoUrl 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환. 서명은 로컬 계산이라 S3 호출 없음
+	// logoUrl 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환. 공개 이미지라 Redis에 캐싱된 URL을 재사용함
 	@BatchMapping(typeName = "Organization", field = "logoUrl")
 	public Map<Organization, String> logoUrl(List<Organization> organizations) {
+		List<String> fileKeys = organizations.stream().map(Organization::getLogoUrl).filter(Objects::nonNull).toList();
+		Map<String, String> urlsByFileKey = fileService.presignPublicGet(fileKeys);
 		return organizations.stream().collect(LinkedHashMap::new,
-			(map, organization) -> map.put(organization, presignedLogoUrl(organization)), Map::putAll);
+			(map, organization) -> map.put(organization, urlsByFileKey.get(organization.getLogoUrl())), Map::putAll);
 	}
 
 	@BatchMapping(typeName = "OrganizationSummary", field = "logoUrl")
 	public Map<Organization, String> summaryLogoUrl(List<Organization> organizations) {
 		return logoUrl(organizations);
-	}
-
-	private String presignedLogoUrl(Organization organization) {
-		return organization.getLogoUrl() == null ? null : fileService.presignGet(organization.getLogoUrl());
 	}
 
 	// 공고, 지원서 등에서 단체만 배치 조회한 경우에도 학교를 별도로 묶어 읽음
