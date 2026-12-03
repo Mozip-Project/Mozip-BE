@@ -201,7 +201,7 @@ public class ApplicationGraphqlController {
 	@SchemaMapping(typeName = "Application", field = "profileImageUrl")
 	public String applicationProfileImageUrl(Application application) {
 		String fileKey = application.getProfileImageKey();
-		return fileKey == null ? null : fileService.presignGet(fileKey);
+		return fileKey == null ? null : fileService.presignPublicGet(fileKey);
 	}
 
 	@SchemaMapping(typeName = "Application", field = "profileImageFileKey")

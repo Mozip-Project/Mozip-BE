@@ -140,11 +140,13 @@ public class PostingGraphqlController {
 			PostingImage::getPosting);
 	}
 
-	// url 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환. 서명은 로컬 계산이라 S3 호출 없음
+	// url 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환. 공개 이미지라 Redis에 캐싱된 URL을 재사용함
 	@BatchMapping(typeName = "PostingImage", field = "url")
 	public Map<PostingImage, String> postingImageUrl(List<PostingImage> images) {
+		List<String> fileKeys = images.stream().map(PostingImage::getUrl).filter(Objects::nonNull).toList();
+		Map<String, String> urlsByFileKey = fileService.presignPublicGet(fileKeys);
 		return images.stream().collect(HashMap::new,
-			(map, image) -> map.put(image, fileService.presignGet(image.getUrl())), Map::putAll);
+			(map, image) -> map.put(image, urlsByFileKey.get(image.getUrl())), Map::putAll);
 	}
 
 	@BatchMapping(typeName = "Posting", field = "interviewTimeRanges")

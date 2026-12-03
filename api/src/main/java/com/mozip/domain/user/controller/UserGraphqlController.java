@@ -3,6 +3,7 @@ package com.mozip.domain.user.controller;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -76,7 +77,7 @@ public class UserGraphqlController {
 	// profileImageUrl 컬럼은 fileKey를 저장하므로 조회마다 presigned GET URL로 변환 (Organization.logoUrl과 같은 방식)
 	@SchemaMapping(typeName = "Me", field = "profileImageUrl")
 	public String meProfileImageUrl(Me me) {
-		return presignedProfileImageUrl(me.profileImageUrl());
+		return me.profileImageUrl() == null ? null : fileService.presignPublicGet(me.profileImageUrl());
 	}
 
 	// Me record의 profileImageUrl 필드 자체가 fileKey값이라 그대로 반환 (Application.profileImageFileKey와 같은 방식)
@@ -87,12 +88,10 @@ public class UserGraphqlController {
 
 	@BatchMapping(typeName = "User", field = "profileImageUrl")
 	public Map<User, String> profileImageUrl(List<User> users) {
+		List<String> fileKeys = users.stream().map(User::getProfileImageUrl).filter(Objects::nonNull).toList();
+		Map<String, String> urlsByFileKey = fileService.presignPublicGet(fileKeys);
 		return users.stream().collect(LinkedHashMap::new,
-			(map, user) -> map.put(user, presignedProfileImageUrl(user.getProfileImageUrl())), Map::putAll);
-	}
-
-	private String presignedProfileImageUrl(String fileKey) {
-		return fileKey == null ? null : fileService.presignGet(fileKey);
+			(map, user) -> map.put(user, urlsByFileKey.get(user.getProfileImageUrl())), Map::putAll);
 	}
 
 	// 지원자마다 다른 학교도 한 번에 조회해 트랜잭션 밖에서 지연 로딩하지 않도록 함

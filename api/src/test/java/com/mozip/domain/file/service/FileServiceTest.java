@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -11,12 +12,17 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import com.mozip.domain.file.dto.FilePurpose;
 import com.mozip.domain.file.dto.PresignedUrlRequest;
@@ -26,6 +32,7 @@ import com.mozip.global.config.S3Properties;
 import com.mozip.global.exception.BusinessException;
 
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -39,8 +46,15 @@ class FileServiceTest {
 	private final S3Client s3Client = mock(S3Client.class);
 	private final S3Presigner s3Presigner = mock(S3Presigner.class);
 	private final S3Properties s3Properties = new S3Properties("mozip-test", "ap-northeast-2", Duration.ofMinutes(10),
-		Duration.ofMinutes(10));
-	private final FileService fileService = new FileService(s3Client, s3Presigner, s3Properties);
+		Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofHours(23));
+	@SuppressWarnings("unchecked")
+	private final ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+	private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+	private final FileService fileService = new FileService(s3Client, s3Presigner, s3Properties, redisTemplate);
+
+	{
+		when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+	}
 
 	@Test
 	@DisplayName("purpose가 허용하지 않는 contentType이면 FILE_415를 던진다")
@@ -140,6 +154,82 @@ class FileServiceTest {
 		String url = fileService.presignGet("posting-image/2026/01/a.png");
 
 		assertThat(url).isEqualTo("https://s3.example.com/read");
+	}
+
+	@Test
+	@DisplayName("presignGet(지원서 첨부/단체 증빙용)은 Redis를 전혀 건드리지 않고 부를 때마다 새로 서명한다")
+	void presignGetNeverTouchesRedis() throws Exception {
+		stubPresignGet("https://s3.example.com/read");
+
+		fileService.presignGet("application-attachment/2026/01/a.pdf");
+		fileService.presignGet("org-proof/2026/01/a.pdf");
+
+		verify(valueOperations, never()).multiGet(any());
+		verify(valueOperations, never()).set(any(), any());
+		verify(s3Presigner, org.mockito.Mockito.times(2)).presignGetObject(any(GetObjectPresignRequest.class));
+	}
+
+	@Test
+	@DisplayName("presignPublicGet은 Redis에 캐싱된 URL이 있으면 새로 서명하지 않고 그대로 돌려준다")
+	void presignPublicGetReturnsCachedUrlWithoutResigning() {
+		String fileKey = "posting-image/2026/01/a.png";
+		when(valueOperations.multiGet(List.of("presigned:get:" + fileKey)))
+			.thenReturn(List.of("https://s3.example.com/cached"));
+
+		String url = fileService.presignPublicGet(fileKey);
+
+		assertThat(url).isEqualTo("https://s3.example.com/cached");
+		verify(s3Presigner, never()).presignGetObject(any(GetObjectPresignRequest.class));
+		verify(valueOperations, never()).set(any(), any(), any(Duration.class));
+	}
+
+	@Test
+	@DisplayName("presignPublicGet은 Redis 캐시 미스면 새로 서명하고 publicGetCacheTtl로 Redis에 저장한다")
+	void presignPublicGetSignsAndCachesOnMiss() throws Exception {
+		String fileKey = "posting-image/2026/01/a.png";
+		when(valueOperations.multiGet(List.of("presigned:get:" + fileKey)))
+			.thenReturn(Arrays.asList((String)null));
+		stubPresignGet("https://s3.example.com/fresh");
+
+		String url = fileService.presignPublicGet(fileKey);
+
+		assertThat(url).isEqualTo("https://s3.example.com/fresh");
+		verify(valueOperations).set("presigned:get:" + fileKey, "https://s3.example.com/fresh",
+			s3Properties.publicGetCacheTtl());
+	}
+
+	@Test
+	@DisplayName("presignPublicGet은 S3 서명 요청에 publicGetCacheTtl 기준 Cache-Control max-age를 담는다")
+	void presignPublicGetSetsCacheControl() throws Exception {
+		String fileKey = "posting-image/2026/01/a.png";
+		when(valueOperations.multiGet(List.of("presigned:get:" + fileKey))).thenReturn(Arrays.asList((String)null));
+		ArgumentCaptor<GetObjectPresignRequest> captor = ArgumentCaptor.forClass(GetObjectPresignRequest.class);
+		PresignedGetObjectRequest presigned = mock(PresignedGetObjectRequest.class);
+		when(presigned.url()).thenReturn(URI.create("https://s3.example.com/fresh").toURL());
+		when(s3Presigner.presignGetObject(captor.capture())).thenReturn(presigned);
+
+		fileService.presignPublicGet(fileKey);
+
+		GetObjectRequest getObjectRequest = captor.getValue().getObjectRequest();
+		assertThat(getObjectRequest.responseCacheControl()).isEqualTo("public, max-age=82800");
+		assertThat(captor.getValue().signatureDuration()).isEqualTo(s3Properties.publicGetExpiration());
+	}
+
+	@Test
+	@DisplayName("presignPublicGet(Collection)은 여러 fileKey를 Redis에 한 번만 묻고, 캐시 미스만 새로 서명한다")
+	void presignPublicGetBatchQueriesRedisOnce() throws Exception {
+		String cachedFileKey = "org-logo/2026/01/a.png";
+		String missingFileKey = "org-logo/2026/01/b.png";
+		when(valueOperations.multiGet(List.of("presigned:get:" + cachedFileKey, "presigned:get:" + missingFileKey)))
+			.thenReturn(Arrays.asList("https://s3.example.com/cached", null));
+		stubPresignGet("https://s3.example.com/fresh");
+
+		Map<String, String> urls = fileService.presignPublicGet(List.of(cachedFileKey, missingFileKey));
+
+		assertThat(urls).containsEntry(cachedFileKey, "https://s3.example.com/cached")
+			.containsEntry(missingFileKey, "https://s3.example.com/fresh");
+		verify(valueOperations, org.mockito.Mockito.times(1)).multiGet(any());
+		verify(s3Presigner, org.mockito.Mockito.times(1)).presignGetObject(any(GetObjectPresignRequest.class));
 	}
 
 	@Test

@@ -38,6 +38,7 @@ S3 버킷이 비공개(Block Public Access 기본값)인데, 업로드 응답의
 
 - `FileService.presignGet(fileKey)`, `S3Properties.presignedGetExpiration` (기본 10분, PUT과 같음). 공개/비공개 파일을
   다른 만료 시간으로 나누지 않음 — 조회마다 새로 발급되는 값이라 구분해도 얻는 이점이 적어서 단일 값으로 둠
+  (공개 파일만 #229에서 바뀜. 아래 변경 기록 참고)
 - `PresignedUrlResponse.fileUrl`은 필드 이름은 그대로 두고 의미를 바꿔, CDN 주소 대신 GET presigned URL을 돌려줌.
   `CDN_DOMAIN`/`cdn-domain` 설정은 제거 (`application.yml`, k8s configmap)
 - `Organization.logoUrl`, `PostingImage.url`, `Attachment.url`(FILE 타입만) 필드는 GraphQL 리졸버
@@ -59,3 +60,12 @@ S3 버킷이 비공개(Block Public Access 기본값)인데, 업로드 응답의
 ## 변경 기록
 
 - 2026-11-27: 최초 기록
+- 2026-12-03 (#229): 조회마다 새 URL이 나가 브라우저 캐시를 못 쓰는 문제로, 공개 이미지(`ORG_LOGO`/`POSTING_IMAGE`/
+  `PROFILE_IMAGE`)만 `FileService.presignPublicGet`을 새로 추가함. CloudFront는 여전히 안 씀(OAC·버킷 정책·dev/prod
+  분리 설정이 더 필요해서, 위 "고려한 대안"의 판단을 그대로 유지). 대신 Redis에 `presigned:get:{fileKey}` → URL을
+  `S3Properties.publicGetCacheTtl`(기본 23시간)만큼 캐싱해 같은 fileKey면 같은 URL을 줌. 서명 자체의 유효 기간은
+  `publicGetExpiration`(기본 24시간)으로 늘리고 캐시 TTL보다 길게 둬서, 캐시가 끝난 뒤에도 서명이 아직 유효해 바로
+  새 URL을 받을 수 있게 함. S3 서명 요청에 `responseCacheControl("public, max-age=...")`을 넣어 브라우저도 그 기간
+  동안 다시 받지 않게 함(객체 메타데이터는 안 바꿔서 기존 파일에도 적용됨). 지원서 첨부(`APPLICATION_ATTACHMENT`)와
+  단체 증빙(`ORG_PROOF`)은 권한이 필요한 비공개 파일이라 그대로 `presignGet`(캐싱 없음, 10분)을 씀. 이미지가 바뀌면
+  fileKey 자체가 새로 생겨(업로드마다 UUID) 캐시 무효화는 따로 안 함 — 오래된 캐시 값은 TTL이 지나면 자연히 사라짐

@@ -293,7 +293,7 @@ public class PostingService {
 		Map<Long, List<PostingImage>> imagesByPostingId = postingImageRepository
 			.findAllByPostingInOrderBySortOrder(postings).stream()
 			.collect(Collectors.groupingBy(image -> image.getPosting().getId()));
-		Map<Long, String> thumbnailByPostingId = new HashMap<>();
+		Map<Long, String> thumbnailFileKeyByPostingId = new HashMap<>();
 		for (Posting posting : postings) {
 			List<PostingImage> images = imagesByPostingId.getOrDefault(posting.getId(), List.of());
 			String thumbnailFileKey = images.stream()
@@ -302,8 +302,15 @@ public class PostingService {
 				.or(() -> images.stream().findFirst())
 				.map(PostingImage::getUrl)
 				.orElse(null);
-			thumbnailByPostingId.put(posting.getId(), thumbnailFileKey == null ? null : fileService.presignGet(thumbnailFileKey));
+			thumbnailFileKeyByPostingId.put(posting.getId(), thumbnailFileKey);
 		}
+
+		List<String> fileKeys = thumbnailFileKeyByPostingId.values().stream().filter(Objects::nonNull).toList();
+		Map<String, String> urlsByFileKey = fileService.presignPublicGet(fileKeys);
+
+		Map<Long, String> thumbnailByPostingId = new HashMap<>();
+		thumbnailFileKeyByPostingId.forEach((postingId, fileKey) ->
+			thumbnailByPostingId.put(postingId, fileKey == null ? null : urlsByFileKey.get(fileKey)));
 		return thumbnailByPostingId;
 	}
 
