@@ -3,6 +3,7 @@ package com.mozip.domain.message.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,8 @@ import com.mozip.domain.posting.repository.PostingRepository;
 import com.mozip.domain.user.entity.User;
 import com.mozip.domain.user.repository.UserRepository;
 
+import jakarta.persistence.EntityManager;
+
 // worker가 MESSAGE_DELIVERY 작업을 처리할 때 쓰는 조건부 UPDATE 확인 (#200)
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
@@ -36,6 +39,9 @@ class MessageRepositoryTest {
 
 	@Autowired
 	private MessageRepository messageRepository;
+
+	@Autowired
+	private EntityManager entityManager;
 
 	@Autowired
 	private MessageDeliveryRepository messageDeliveryRepository;
@@ -102,11 +108,15 @@ class MessageRepositoryTest {
 		messageDeliveryRepository.save(delivery1);
 		delivery2.markFailed("메일 발송 재시도 초과");
 		messageDeliveryRepository.save(delivery2);
-		LocalDateTime sentAt = LocalDateTime.now();
+		// sent_at 컬럼은 timestamp(6)(마이크로초)라, 나노초까지 있는 LocalDateTime.now()를 그대로 비교하면
+		// 플랫폼에 따라(특히 Linux) DB 왕복 후 정밀도가 달라져 어긋날 수 있어 미리 마이크로초로 자름
+		LocalDateTime sentAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
 
 		int updated = messageRepository.markSentIfNoPendingDeliveries(message.getId(), sentAt);
 
 		assertThat(updated).isEqualTo(1);
+		// JPQL UPDATE는 이미 읽어 둔 엔티티(message)를 바꾸지 않아, 영속성 컨텍스트를 비우고 DB 값으로 다시 읽음
+		entityManager.clear();
 		Message reloaded = messageRepository.findById(message.getId()).orElseThrow();
 		assertThat(reloaded.getStatus()).isEqualTo(MessageStatus.SENT);
 		assertThat(reloaded.getSentAt()).isEqualTo(sentAt);
