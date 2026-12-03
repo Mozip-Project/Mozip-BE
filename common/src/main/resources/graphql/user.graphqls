@@ -102,7 +102,7 @@ type Notification {
     "알림에 표시할 단체 (지원자 알림도 지원한 단체를 표시)"
     organization: Organization
     "결과 안내, 공지 알림이 가리키는 메시지 (결과 팝업, 공지 전문 보기), 그 외 알림은 null"
-    message: Message
+    message: NotificationMessage
     title: String!
     linkUrl: String
     isRead: Boolean!

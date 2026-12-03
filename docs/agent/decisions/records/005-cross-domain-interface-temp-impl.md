@@ -35,3 +35,6 @@ A와 B가 도메인을 나눠 맡는데 단체 생성 뒤 무료 체험 시작(A
 - 2026-11-17: 제안. `isOperatorOf`, `getOrganization`은 A #34가 이미 쓰고 있어 예외로 B가 바로 실제 구현
 - 2026-12-03: `MessageMailQueue`의 임시 구현 `TemporaryMessageMailQueue`(로그만 남김, #95)를 실제 구현
   `DefaultMessageMailQueue`로 교체 (#200). B가 결과 안내/공지 worker를 만들면서 자기 순서에 교체함
+- 2026-12-03: `MessageNotifier`의 임시 구현 `TemporaryMessageNotifier`(로그만 남김, #95/#105)를 실제 구현
+  `DefaultMessageNotifier`로 교체 (#201). B가 결과 안내/공지 MOZIP 알림을 만들면서 A의 `NotificationService`(#48)가
+  `develop`에 들어온 뒤 자기 순서에 교체함

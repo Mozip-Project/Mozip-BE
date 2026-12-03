@@ -46,6 +46,7 @@ import com.mozip.domain.message.exception.MessageInputReason;
 import com.mozip.domain.message.exception.MessageSendReason;
 import com.mozip.domain.message.repository.MessageDeliveryRepository;
 import com.mozip.domain.message.repository.MessageRepository;
+import com.mozip.domain.notification.service.NotificationService;
 import com.mozip.domain.organization.entity.Member;
 import com.mozip.domain.organization.entity.MemberRole;
 import com.mozip.domain.organization.entity.Organization;
@@ -129,6 +130,9 @@ class MessageServiceTest {
 
 	@Autowired
 	private EntityManager entityManager;
+
+	@Autowired
+	private NotificationService notificationService;
 
 	private Long operatorId;
 	private Long organizationId;
@@ -365,6 +369,22 @@ class MessageServiceTest {
 		assertThat(deliveries.get(0).getApplication().getId()).isEqualTo(ok.getId());
 		assertThat(deliveries.get(0).getEmail()).isEqualTo("pass@gmail.com");
 		assertThat(deliveries.get(0).getStatus()).isEqualTo(MessageDeliveryStatus.PENDING);
+	}
+
+	@Test
+	@DisplayName("발송하면 이메일 경고가 있거나 이메일이 없는 지원자도 MOZIP 알림은 전원 받는다 (메일만 못 받음)")
+	void notifiesAllCandidatesEvenWithEmailWarning() {
+		Application ok = submitApplication("가정상", "PASS", "pass@gmail.com");
+		Application typo = submitApplication("나오타", "PASS", "typo@gmai.com");
+		Application missing = submitApplication("다없음", "PASS", null);
+		confirmDocResult();
+		messageService.save(operatorId, postingId, TYPE, MessageTarget.PASS, "제목", "본문");
+
+		messageService.send(operatorId, postingId, TYPE, List.of(MessageTarget.PASS));
+
+		assertThat(notificationService.notifications(ok.getUser().getId(), null, 0, 10)).hasSize(1);
+		assertThat(notificationService.notifications(typo.getUser().getId(), null, 0, 10)).hasSize(1);
+		assertThat(notificationService.notifications(missing.getUser().getId(), null, 0, 10)).hasSize(1);
 	}
 
 	@Test

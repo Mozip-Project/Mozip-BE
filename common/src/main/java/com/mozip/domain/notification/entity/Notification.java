@@ -46,6 +46,12 @@ public class Notification extends BaseEntity {
 	@Column(name = "message_id")
 	private Long messageId;
 
+	// 이 알림이 가리키는 메시지를 어느 지원서(포지션) 기준으로 읽을지. 결과 안내는 지원서 단위라 지원자 한 명이 같은
+	// messageId로 여러 알림(포지션별)을 받을 수 있어 필요함. 공지는 지원자당 지원서 하나로 묶어서 보내 이 값도 채워짐.
+	// messageId가 없는 알림(그 외 타입)은 항상 null (#201)
+	@Column(name = "application_id")
+	private Long applicationId;
+
 	@Column(nullable = false, length = 200)
 	private String title;
 
@@ -55,12 +61,13 @@ public class Notification extends BaseEntity {
 	@Column(nullable = false)
 	private boolean isRead;
 
-	private Notification(User user, NotificationType type, Organization organization, Long messageId, String title,
-		String linkUrl) {
+	private Notification(User user, NotificationType type, Organization organization, Long messageId,
+		Long applicationId, String title, String linkUrl) {
 		this.user = user;
 		this.type = type;
 		this.organization = organization;
 		this.messageId = messageId;
+		this.applicationId = applicationId;
 		this.title = title;
 		this.linkUrl = linkUrl;
 		this.isRead = false;
@@ -68,7 +75,13 @@ public class Notification extends BaseEntity {
 
 	public static Notification create(User user, NotificationType type, Organization organization, Long messageId,
 		String title, String linkUrl) {
-		return new Notification(user, type, organization, messageId, title, linkUrl);
+		return create(user, type, organization, messageId, null, title, linkUrl);
+	}
+
+	// messageId가 가리키는 메시지를 지원서 기준으로 치환해 보여줘야 할 때(결과 안내, 공지) 씀
+	public static Notification create(User user, NotificationType type, Organization organization, Long messageId,
+		Long applicationId, String title, String linkUrl) {
+		return new Notification(user, type, organization, messageId, applicationId, title, linkUrl);
 	}
 
 	public void markRead() {

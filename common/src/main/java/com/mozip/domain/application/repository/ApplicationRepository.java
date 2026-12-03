@@ -29,6 +29,11 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 	// B의 서류 평가 대상 조회용 연결 함수(getSubmittedApplications)에서 씀
 	List<Application> findAllByPostingAndStatus(Posting posting, ApplicationStatus status);
 
+	// Notification.message 배치 조회(#201)에서 {포지션} 치환에 씀. open-in-view=false라 position까지 같이 당겨와야
+	// @BatchMapping에서 Application.getPosition()이 LazyInitializationException 없이 바로 쓰임
+	@Query("select a from Application a left join fetch a.position where a.id in :ids")
+	List<Application> findAllByIdWithPosition(@Param("ids") Collection<Long> ids);
+
 	// Posting.applicationCount 배치 조회. 공고 id 목록으로 한 번에 group by 해서 N+1을 막음.
 	// 같은 지원자가 여러 포지션에 지원해도 1명으로 셈(distinct user), 탈퇴로 철회된 지원서는 제외.
 	// 결과는 [postingId, count] 배열. 지원자가 0명인 공고는 행이 없어 호출 쪽에서 0으로 채워야 함

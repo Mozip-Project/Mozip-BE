@@ -143,6 +143,10 @@ class MessageGraphqlControllerTest {
 
 	@AfterEach
 	void cleanUp() {
+		if (organizationId != null) {
+			// sendNotice/sendMessages가 만드는 알림이 applications/users를 참조해 먼저 지워야 함(fk_notifications_*)
+			jdbcTemplate.update("delete from notifications where organization_id = ?", organizationId);
+		}
 		if (postingId != null) {
 			jdbcTemplate.update(
 				"delete from message_deliveries where message_id in (select id from messages where posting_id = ?)",

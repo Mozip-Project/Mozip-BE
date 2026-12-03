@@ -16,6 +16,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.mozip.TestcontainersConfiguration;
+import com.mozip.domain.notification.dto.NotificationRequest;
 import com.mozip.domain.notification.entity.Notification;
 import com.mozip.domain.notification.entity.NotificationType;
 import com.mozip.domain.notification.exception.NotificationErrorCode;
@@ -197,6 +198,44 @@ class NotificationServiceTest {
 		assertThatThrownBy(
 			() -> notificationService.send(user.getId(), NotificationType.DOC_RESULT, null, "제목", tooLong))
 			.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	// applicationId는 applications 테이블을 참조하는 FK라 실제 지원서 id가 필요함. 그 값을 쓰는 치환까지는
+	// NotificationGraphqlControllerTest에서 실제 지원서로 확인하고, 여기서는 messageId(FK 없음)만으로 묶어
+	// 보내는 동작만 봄
+	@Test
+	@DisplayName("sendAll은 여러 명에게 한 번에 보내고, 알림 설정이 꺼진 사람은 건너뛴다")
+	void sendAllSendsToManyAndSkipsSettingOff() {
+		User another = userRepository.save(User.create("01011110004", "encoded", "다른회원", false, LocalDateTime.now()));
+		another.updateNotificationSettings(false, true, true, another.isMarketingAgreed(), LocalDateTime.now());
+
+		notificationService.sendAll(List.of(
+			new NotificationRequest(user.getId(), NotificationType.DOC_RESULT, null, 10L, null, "서류 결과", null),
+			new NotificationRequest(another.getId(), NotificationType.DOC_RESULT, null, 10L, null, "서류 결과", null)));
+
+		List<Notification> mine = notificationService.notifications(user.getId(), Role.APPLICANT, 0, 10);
+		assertThat(mine).hasSize(1);
+		assertThat(mine.get(0).getMessageId()).isEqualTo(10L);
+		assertThat(notificationService.notifications(another.getId(), Role.APPLICANT, 0, 10)).isEmpty();
+	}
+
+	@Test
+	@DisplayName("sendAll에 빈 목록을 주면 아무 것도 하지 않는다")
+	void sendAllDoesNothingWhenEmpty() {
+		notificationService.sendAll(List.of());
+
+		assertThat(notificationService.notifications(user.getId(), Role.APPLICANT, 0, 10)).isEmpty();
+	}
+
+	@Test
+	@DisplayName("sendAll 중 한 건이라도 회원을 찾을 수 없으면 전부 저장하지 않는다")
+	void sendAllThrowsAndSavesNothingWhenOneUserMissing() {
+		assertThatThrownBy(() -> notificationService.sendAll(List.of(
+			new NotificationRequest(user.getId(), NotificationType.DOC_RESULT, null, null, null, "서류 결과", null),
+			new NotificationRequest(999_999L, NotificationType.DOC_RESULT, null, null, null, "서류 결과", null))))
+			.isInstanceOf(IllegalArgumentException.class);
+
+		assertThat(notificationService.notifications(user.getId(), Role.APPLICANT, 0, 10)).isEmpty();
 	}
 
 	@Test

@@ -36,15 +36,16 @@
 | 이용권 검사 (`ORG_402 SUBSCRIPTION_REQUIRED`) | A | B (유료 기능 호출 시) | 구현됨. `publishPosting`에서 사용 (#65) |
 | `OrganizationReviewNotifier.notifyApproved(organizationId)`, `notifyRejected(organizationId, rejectReason)` | A | B (단체 심사 결과가 커밋된 뒤 대표자에게 알림, #70) | 임시 구현 `TemporaryOrganizationReviewNotifier` (#70). 로그만 남김. A가 알림 기능(#48)을 만들면 실제 구현으로 교체 |
 | `NotificationService.send(userId, type, organizationId, title, linkUrl)` (messageId를 받는 오버로드 포함) | A | B (`inviteMember`→INVITATION, `assignReviewers`→EVALUATION_REQUEST, 결과 안내→DOC_RESULT/FINAL_RESULT) | 구현됨 (#48) |
+| `NotificationService.sendAll(List<NotificationRequest>)` | A | B (`DefaultMessageNotifier`가 결과 안내/공지에서 지원자 여러 명에게 한 번에, #201) | 구현됨 (#201). `send`/`send`(messageId 포함)는 내부적으로 이 메서드에 1건짜리 목록을 넘기도록 바뀜(동작은 그대로). 회원/단체 조회를 한 번에 묶어 받는 사람 수만큼 쿼리가 나가지 않게 함. `NotificationRequest`에 `applicationId`가 추가됨(아래 `Notification.applicationId` 참고) |
 | `MailTaskPublisher.publishSendMail(to, subject, body)` | A | B (결과 안내 발송에서는 더 안 씀, #200부터 `publishMessageDelivery` 사용) | 구현됨 (#76). 실제 발송은 worker가 비동기로 함(결정 006), 이 메서드는 Redis에 작업을 올리기만 하고 성공 여부는 "worker에 전달됐는지"만 보장함. SES 자체 실패는 worker 로그로만 남고 호출자에게 안 돌아옴. 메일은 HTML 없이 text 전용으로만 보냄 (htmlBody/textBody 구분 없음) |
 | `MailTaskPublisher.publishMessageDelivery(deliveryId, to, subject, body)` | A | B (`DefaultMessageMailQueue`가 결과 안내/공지 메일 적재, #200) | 구현됨 (#200). `MailTaskStream`에 `type=MESSAGE_DELIVERY`, `deliveryId` 필드를 같이 올림. worker가 보내기 전 그 전달 건이 PENDING인지 확인(중복 발송 방지)하고, 보낸 뒤 `MessageDelivery`/`Message` 상태를 바꿈. 재시도·DLQ 규칙은 `publishSendMail`과 같음 |
-| `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 임시 구현 `TemporaryMessageNotifier` (#95). 로그만 남김. A의 `NotificationService`(#48)가 `develop`에 들어왔으니 그걸 부르는 구현으로 교체할 차례 |
-| `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 임시 구현 `TemporaryMessageNotifier` (#105). 로그만 남김. applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함). `notifyResult`와 같이 `NotificationService`를 부르는 구현으로 교체할 차례 |
+| `MessageNotifier.notifyResult(message, applications)` | B | B (`sendMessages`에서 MOZIP 알림 생성, #95) | 구현됨 `DefaultMessageNotifier` (#201, 결정 005). `TemporaryMessageNotifier`(로그만 남김)를 교체함. A의 `NotificationService.sendAll`을 부름. 메일과 달리 이메일 경고가 있어도 알림은 받게 바뀜(`sendMessages`도 `sendNotice`와 같은 기준으로 맞춤, `candidates` 전원) |
+| `MessageNotifier.notifyNotice(message, applications)` | B | B (`sendNotice`에서 MOZIP 알림 생성, #105) | 구현됨 `DefaultMessageNotifier` (#201, 결정 005). applications는 받는 사람 전원(이메일 경고로 메일에서 빠진 지원자도 포함) |
+| `MessageRepository.findAllById(messageIds)`, `ApplicationRepository.findAllByIdWithPosition(applicationIds)` | B, A | A (`Notification.message` 배치 조회, #201) | 구현됨 (#201). `NotificationGraphqlController.message`가 `Notification.messageId`/`applicationId`로 `Message`/`Application`을 모아 조회하고, `MessageBodySubstitution`(api, `message/service`)으로 그 지원서 기준 `{이름}`/`{포지션}` 치환. `Notification.message`의 GraphQL 타입은 `Message`가 아니라 지원자용 `NotificationMessage`(받는 사람 목록·발송자 없음)로 바뀜. #184가 썼던 "운영진 아니면 deliveries 빈 배열" 임시 처리는 `NotificationMessage`에 `deliveries` 자체가 없어져 구조적으로 대체됨. `Application.position`은 open-in-view=false에서 `@BatchMapping` 밖에서 쓰므로 `findAllById` 대신 `left join fetch`하는 `findAllByIdWithPosition`을 씀(안 그러면 `MessageBodySubstitution.substitute`에서 LazyInitializationException) |
 | `MessageMailQueue.enqueue(message, deliveries)` | B | B (`sendMessages`/`sendNotice`에서 메일 작업 적재, #95) | 구현됨 `DefaultMessageMailQueue` (#200, 결정 005). `TemporaryMessageMailQueue`(로그만 남김)를 교체함. {이름}/{포지션} 치환에 쓸 값(`Application.profileSnapshot`의 `name`, `Position.name`)은 발송 시작 트랜잭션이 열려 있을 때 미리 읽어 두고, 실제 Redis 적재(`publishMessageDelivery`)는 `TransactionSynchronizationManager`로 커밋 뒤로 미룸. 커밋 뒤 적재가 실패하면 그 전달 건은 PENDING에 남고 자동 재시도는 없음(로그만 남김) |
 | `User.contactEmail` | A | B (결과 안내 수신 주소) | 컬럼 존재. #95가 `resultMessages`와 `sendMessages`에서 현재 값을 읽음. 제출 시점 값으로 고정할지는 미정 |
 | `ApplicationRepository.findAllByPostingAndStatus(posting, status)` | A | B (결과 안내 받는 사람 조회, #95) | 구현됨 (#69). #95는 SUBMITTED를 읽어 서류 결과 PASS/FAIL만 메모리에서 거름 |
 | `InterviewApplicantRepository.findAllWithInterviewByApplicationIn(applications)` | B | A (`Application.interview` 배치 조회, #184) | 구현됨 (#184) |
-| `MessageRepository.findAllById(messageIds)` | B | A (`Notification.message` 배치 조회, #184) | 구현됨 (#184). `Message.deliveries`는 받는 사람 이메일이 담겨 있어 그 공고 단체 운영진이 아니면 빈 배열(`MessageGraphqlController`에서 `OrganizationAccessChecker.operatorOrganizationIds`로 확인) |
 | `PostingResultChecker.isDocResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 DOC_REVIEW -> DOC_RESULT_NOTICE 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#91). `postings.doc_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingResultChecker.isFinalResultConfirmed(postingId)` | B | A (`advancePostingStatus`의 FINAL_RESULT 전환 조건, #66) | 구현됨 `DefaultPostingResultChecker` (#109). `postings.final_result_confirmed_at`이 채워졌으면 true, 공고가 없으면 false |
 | `PostingService.getPostingStatus(postingId)` | A | B (평가·면접 화면을 열어도 되는 단계인지 확인) | 구현됨 (#66). B가 아직 안 씀 |
@@ -59,12 +60,19 @@
 | `Application` | A | `doc_result`, `final_result` 컬럼과 변경 메서드 `decideDocResult`, `decideFinalResult`. `available_times` 컬럼과 `changeAvailableTimes` | 컬럼 존재 (#69). `decideDocResult`는 B가 추가함 (#91, `setDocResult`에서 호출). `decideFinalResult`는 B가 추가함 (#109, `setFinalResult`에서 호출, 서류 합격자만). `changeAvailableTimes`는 B가 추가함 (#106) |
 | `Posting` | A | `doc_result_confirmed_at`, `final_result_confirmed_at`, `timetable_confirmed_at`, 면접 설정 컬럼 5개(`interviewMinutes`, `breakMinutes`, `assignRule`, `maxApplicantsPerInterview`, `maxParallelInterviews`) | 컬럼 추가됨 (#65). `doc_result_confirmed_at`은 B가 `isDocResultConfirmed`와 `PostingRepository.confirmDocResult`(조건부 UPDATE), `findByIdWithOrganizationForUpdate`(행 잠금), `findByIdForShare`(공유 잠금)를 추가함 (#91). `final_result_confirmed_at`은 B가 `isFinalResultConfirmed`와 `PostingRepository.confirmFinalResult`(조건부 UPDATE)를 추가함 (#109). `interview_score_per_question`은 B가 `changeInterviewScorePerQuestion`을 추가해 면접 질문 저장에서 바꿈 (#108). `timetable_confirmed_at`은 `InterviewRepository.confirmTimetable`로 채우고 수정 모드에서 다시 확정하면 `reconfirmTimetable`로 새로 씀 (#107). `interviewMethod`(온라인/오프라인 구분)는 안 쓰기로 해서 제거됨 (#99). `assignRule`은 값만 저장하고 타임테이블 생성에서는 안 씀 (#77) |
 | `Posting.doc_score_per_question`, `Question.short_title` | A | B가 평가 화면에서 읽음 | 컬럼 추가됨 (#65). `short_title`은 아직 입력 경로 없어 항상 null |
+| `Notification` | A | `application_id` 컬럼(`applications` FK), `Notification.create(user, type, organization, messageId, applicationId, title, linkUrl)` 오버로드 | 컬럼 추가됨 (#201, `217_notification_application.sql`. develop에 #212가 먼저 들어가 파일 순서상 #217로 다시 번호 매김). B의 `DefaultMessageNotifier`가 결과 안내/공지 알림을 만들 때 그 알림이 가리키는 지원서 id를 채움. `messageId`와 달리 FK가 있음(지원서 테이블은 이미 있어서) |
 
 - `updatePosting`(게시 후 수정, #156)은 1단계(기본 정보)와 2단계(모집 일정, 발표 예정일 포함)만 바꿀 수 있고
   positions/hasInterview/questions는 반영하지 않음(입력에 들어 있어도 무시). Position/Question/InterviewTimeRange id는
   건드리지 않으니 B가 면접 질문·평가·타임테이블에서 들고 있는 id도 영향 없음
 
 ## 아직 결정 안 된 것
+
+- #201(결과 안내/공지 MOZIP 알림 생성)에서 "기획 확인"으로 남긴 것
+  - `DefaultMessageNotifier`의 DOC_RESULT/FINAL_RESULT 알림 title을 "서류 결과가 발표됐어요"/"최종 결과가 발표됐어요"로
+    고정 문구를 넣어 둠. 공지(`sendNotice`)의 "{단체명} 새로운 공지가 도착했어요"처럼 기존에 정해진 문구가 없어서
+    같은 톤으로 맞춘 임시값. 기획 확정되면 `DefaultMessageNotifier`의 상수만 바꾸면 됨
+  - 알림의 `linkUrl`은 화면이 아직 없어 null로 둠
 
 - `SchoolVerification.certificateUrl`의 presigned GET 읽기, 본인/관리자 권한 확인은 #104에서 빠짐. 그 엔티티가 아직
   `develop`에 없어서(#76이 별도 브랜치) `FilePurpose`에 재학증명서용 값도 아직 없음. #76이 머지된 뒤 같은 패턴

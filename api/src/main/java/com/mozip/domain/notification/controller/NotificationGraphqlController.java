@@ -14,8 +14,12 @@ import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 
+import com.mozip.domain.application.entity.Application;
+import com.mozip.domain.application.repository.ApplicationRepository;
+import com.mozip.domain.message.dto.NotificationMessage;
 import com.mozip.domain.message.entity.Message;
 import com.mozip.domain.message.repository.MessageRepository;
+import com.mozip.domain.message.service.MessageBodySubstitution;
 import com.mozip.domain.notification.dto.UpdateNotificationSettingsInput;
 import com.mozip.domain.notification.entity.Notification;
 import com.mozip.domain.notification.service.NotificationService;
@@ -35,6 +39,8 @@ public class NotificationGraphqlController {
 	private final NotificationService notificationService;
 	private final OrganizationRepository organizationRepository;
 	private final MessageRepository messageRepository;
+	private final ApplicationRepository applicationRepository;
+	private final MessageBodySubstitution messageBodySubstitution;
 
 	@QueryMapping
 	public List<Notification> notifications(@Argument Role role, @Argument int page, @Argument int size,
@@ -69,9 +75,11 @@ public class NotificationGraphqlController {
 			}));
 	}
 
-	// 결과 안내, 공지 알림이 가리키는 메시지. messageId가 없는 알림(그 외 타입)은 null
+	// 결과 안내, 공지 알림이 가리키는 메시지. messageId가 없는 알림(그 외 타입)은 null.
+	// subject/body는 그 알림에 남긴 applicationId의 지원서 기준으로 {이름}/{포지션}을 치환함(알림은 본인 것만 조회되므로
+	// 추가 권한 검사는 없음). applicationId가 없으면(예전 데이터 등) 치환하지 않은 원본 그대로 줌
 	@BatchMapping(typeName = "Notification", field = "message")
-	public Map<Notification, Message> message(List<Notification> notifications) {
+	public Map<Notification, NotificationMessage> message(List<Notification> notifications) {
 		List<Long> messageIds = notifications.stream()
 			.map(Notification::getMessageId)
 			.filter(Objects::nonNull)
@@ -79,10 +87,32 @@ public class NotificationGraphqlController {
 			.toList();
 		Map<Long, Message> messagesById = messageRepository.findAllById(messageIds).stream()
 			.collect(Collectors.toMap(Message::getId, Function.identity()));
-		return notifications.stream()
-			.filter(notification -> notification.getMessageId() != null)
-			.collect(Collectors.toMap(Function.identity(),
-				notification -> messagesById.get(notification.getMessageId())));
+
+		List<Long> applicationIds = notifications.stream()
+			.map(Notification::getApplicationId)
+			.filter(Objects::nonNull)
+			.distinct()
+			.toList();
+		Map<Long, Application> applicationsById = applicationRepository.findAllByIdWithPosition(applicationIds).stream()
+			.collect(Collectors.toMap(Application::getId, Function.identity()));
+
+		Map<Notification, NotificationMessage> result = new HashMap<>();
+		for (Notification notification : notifications) {
+			Message message = notification.getMessageId() == null ? null
+				: messagesById.get(notification.getMessageId());
+			if (message == null) {
+				continue;
+			}
+			Application application = notification.getApplicationId() == null ? null
+				: applicationsById.get(notification.getApplicationId());
+			String subject = application == null ? message.getSubject()
+				: messageBodySubstitution.substitute(message.getSubject(), application);
+			String body = application == null ? message.getBody()
+				: messageBodySubstitution.substitute(message.getBody(), application);
+			result.put(notification, new NotificationMessage(message.getId(), message.getType(),
+				message.getTarget(), subject, body, message.getCreatedAt()));
+		}
+		return result;
 	}
 
 	// 알림 목록을 조회할 때 각 알림의 organization을 한 번에 로딩 (N+1 방지)
