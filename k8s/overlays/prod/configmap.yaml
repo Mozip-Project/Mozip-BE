@@ -6,7 +6,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "-2"
 data:
   WORKER_LEGACY_PUBSUB_ENABLED: "false"
-  IMAGES_WEBP_ENABLED: "false"
+  IMAGES_WEBP_ENABLED: "true"
   SPRING_PROFILES_ACTIVE: "prod"
   REDIS_HOST: "10.0.2.10"
   REDIS_PORT: "6379"
