@@ -15,8 +15,14 @@ spec:
     spec:
       imagePullSecrets:
         - name: ghcr-secret
-      nodeSelector:
-        kubernetes.io/hostname: k8s-worker
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: mozip-api
+      terminationGracePeriodSeconds: 45
 
       containers:
         - name: mozip-api

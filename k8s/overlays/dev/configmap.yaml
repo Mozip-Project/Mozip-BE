@@ -2,6 +2,8 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: mozip-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 data:
   SPRING_PROFILES_ACTIVE: "dev"
   REDIS_HOST: "10.0.2.10"

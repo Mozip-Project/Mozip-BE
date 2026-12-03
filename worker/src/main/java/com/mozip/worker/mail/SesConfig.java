@@ -23,6 +23,10 @@ public class SesConfig {
 		return SesV2Client.builder()
 			.region(Region.of(sesProperties.region()))
 			.credentialsProvider(DefaultCredentialsProvider.create())
+			.overrideConfiguration(config -> config
+				.apiCallTimeout(java.time.Duration.ofSeconds(30))
+				.apiCallAttemptTimeout(java.time.Duration.ofSeconds(10))
+				.retryStrategy(strategy -> strategy.maxAttempts(1)))
 			.build();
 	}
 
