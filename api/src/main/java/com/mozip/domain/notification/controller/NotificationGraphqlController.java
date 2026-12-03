@@ -76,8 +76,8 @@ public class NotificationGraphqlController {
 	}
 
 	// 결과 안내, 공지 알림이 가리키는 메시지. messageId가 없는 알림(그 외 타입)은 null.
-	// body는 그 알림에 남긴 applicationId의 지원서 기준으로 {이름}/{포지션}을 치환함(알림은 본인 것만 조회되므로
-	// 추가 권한 검사는 없음). applicationId가 없으면(예전 데이터 등) 치환하지 않은 원본 본문을 그대로 줌
+	// subject/body는 그 알림에 남긴 applicationId의 지원서 기준으로 {이름}/{포지션}을 치환함(알림은 본인 것만 조회되므로
+	// 추가 권한 검사는 없음). applicationId가 없으면(예전 데이터 등) 치환하지 않은 원본 그대로 줌
 	@BatchMapping(typeName = "Notification", field = "message")
 	public Map<Notification, NotificationMessage> message(List<Notification> notifications) {
 		List<Long> messageIds = notifications.stream()
@@ -93,7 +93,7 @@ public class NotificationGraphqlController {
 			.filter(Objects::nonNull)
 			.distinct()
 			.toList();
-		Map<Long, Application> applicationsById = applicationRepository.findAllById(applicationIds).stream()
+		Map<Long, Application> applicationsById = applicationRepository.findAllByIdWithPosition(applicationIds).stream()
 			.collect(Collectors.toMap(Application::getId, Function.identity()));
 
 		Map<Notification, NotificationMessage> result = new HashMap<>();
@@ -105,10 +105,12 @@ public class NotificationGraphqlController {
 			}
 			Application application = notification.getApplicationId() == null ? null
 				: applicationsById.get(notification.getApplicationId());
+			String subject = application == null ? message.getSubject()
+				: messageBodySubstitution.substitute(message.getSubject(), application);
 			String body = application == null ? message.getBody()
 				: messageBodySubstitution.substitute(message.getBody(), application);
 			result.put(notification, new NotificationMessage(message.getId(), message.getType(),
-				message.getTarget(), message.getSubject(), body, message.getCreatedAt()));
+				message.getTarget(), subject, body, message.getCreatedAt()));
 		}
 		return result;
 	}

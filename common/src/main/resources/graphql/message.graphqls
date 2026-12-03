@@ -73,6 +73,7 @@ type NotificationMessage {
     type: MessageType!
     "결과 안내는 PASS/FAIL, 공지는 받는 사람 묶음"
     target: MessageTarget!
+    "그 알림을 받은 지원자의 지원서 기준으로 {이름} {포지션}을 치환한 제목"
     subject: String!
     "그 알림을 받은 지원자의 지원서 기준으로 {이름} {포지션}을 치환한 본문"
     body: String!
