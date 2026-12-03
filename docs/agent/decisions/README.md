@@ -36,3 +36,4 @@
 | 010 | 심사 상태 enum(ReviewStatus)을 organization에서 global로 옮김 | proposed |
 | 011 | 회원가입에 학교 메일 인증을 필수로 포함 | proposed |
 | 012 | 발송 작업은 Streams로 전달하고 불확실한 발송은 격리한다 | proposed |
+| 013 | [DB에서 참조하는 사진은 worker가 WebP로 변환한다](records/013-worker-webp-conversion.md) | proposed |

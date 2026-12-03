@@ -64,7 +64,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Build and test
-        run: ./gradlew build
+        # worker 이미지와 같은 네이티브 인코더로 PNG 투명도와 JPEG 변환을 검증
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends webp
+          ./gradlew build
 
       # 실패 시 테스트 리포트를 Artifacts로 업로드
       - if: always()
