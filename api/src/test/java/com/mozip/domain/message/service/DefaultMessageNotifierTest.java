@@ -70,7 +70,7 @@ class DefaultMessageNotifierTest {
 	@DisplayName("notifyNotice는 NotificationType.POSTING_NOTICE로, 제목에 단체명이 들어간 문구로 보낸다")
 	void notifyNoticeUsesPostingNoticeTypeAndOrganizationNameInTitle() {
 		Message message = messageWithId(
-			Message.createNoticeSending(posting, sender, MessageTarget.ALL, "제목", "본문"), 3L);
+			Message.createNoticeSending(posting, sender, MessageTarget.ALL, "운영진이 쓴 제목", "본문"), 3L);
 		Application application = applicationWithId(Application.create(posting, null, applicant), 11L);
 
 		notifier.notifyNotice(message, List.of(application));
