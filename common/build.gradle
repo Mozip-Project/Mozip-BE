@@ -13,7 +13,7 @@ dependencies {
 	runtimeOnly 'org.postgresql:postgresql'
 
 	// S3Presigner/S3Client가 common 밖(api)에서도 생성자 주입 타입으로 쓰이므로 api로 선언
-	api platform('software.amazon.awssdk:bom:2.59.10')
+	api platform('software.amazon.awssdk:bom:2.59.16')
 	api 'software.amazon.awssdk:s3'
 
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
